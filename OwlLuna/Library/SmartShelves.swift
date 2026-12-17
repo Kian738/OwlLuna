@@ -93,7 +93,7 @@ extension SmartShelf {
     }
 }
 
-/// The tagged pages a tag shelf or a smart shelf lists under its notebooks.
+/// The tagged pages a tag or Smart View lists under its notebooks.
 enum TagPages {
     struct Source: Sendable {
         let id: UUID
@@ -123,7 +123,7 @@ enum TagPages {
     }
 }
 
-/// What the smart shelf sheet is editing: a shelf, or a new one when there is none.
+/// What the Smart View sheet is editing: a saved view, or a new one when there is none.
 struct SmartShelfDraft: Identifiable {
     let id = UUID()
     var shelf: SmartShelf?
@@ -131,7 +131,7 @@ struct SmartShelfDraft: Identifiable {
     let tags: [String]
 }
 
-/// Names a smart shelf and chooses the tags it looks for.
+/// Names a Smart View and chooses the tags it looks for.
 struct SmartShelfEditor: View {
     let draft: SmartShelfDraft
     let save: (String, [String], TagRule.Match) -> Void
@@ -191,7 +191,7 @@ struct SmartShelfEditor: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color.surface)
-            .navigationTitle(draft.shelf == nil ? Text("New Smart Shelf") : Text("Edit Smart Shelf"))
+            .navigationTitle(draft.shelf == nil ? Text("New Smart View") : Text("Edit Smart View"))
             .navigationBarTitleDisplayMode(.inline)
             .barGround(.surface)
             .toolbar {

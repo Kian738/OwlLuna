@@ -89,19 +89,19 @@ final class TagUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Pages"].exists)
         attach(app, "tags-shelf")
 
-        let newShelf = app.buttons["sidebar.newSmartShelf"]
-        if !newShelf.exists || !newShelf.isHittable { app.buttons["ToggleSidebar"].firstMatch.tap() }
-        XCTAssertTrue(newShelf.waitForExistence(timeout: 10))
-        newShelf.tap()
+        let newView = app.buttons["sidebar.newSmartView"]
+        if !newView.exists || !newView.isHittable { app.buttons["ToggleSidebar"].firstMatch.tap() }
+        XCTAssertTrue(newView.waitForExistence(timeout: 10))
+        newView.tap()
         let save = app.buttons["smart.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
-        XCTAssertFalse(save.isEnabled, "a smart shelf needs a tag to look for")
+        XCTAssertFalse(save.isEnabled, "a smart view needs a tag to look for")
         attach(app, "tags-smart-editor")
         app.buttons["smart.tag.Exam"].tap()
         XCTAssertTrue(app.buttons["smart.tag.Exam"].isSelected)
         save.tap()
-        let shelf = app.descendants(matching: .any)["smart.Exam"]
-        XCTAssertTrue(shelf.waitForExistence(timeout: 10), "left unnamed, the shelf is called after its tag")
+        let view = app.descendants(matching: .any)["smart.Exam"]
+        XCTAssertTrue(view.waitForExistence(timeout: 10), "left unnamed, the view is called after its tag")
         if !page.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
         XCTAssertTrue(notebook.waitForExistence(timeout: 10), "and shows what the tag's own shelf shows")
         XCTAssertTrue(page.waitForExistence(timeout: 10))

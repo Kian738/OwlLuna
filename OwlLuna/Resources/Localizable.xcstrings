@@ -1758,24 +1758,24 @@
         }
       }
     },
-    "%@, smart shelf" : {
+    "%@, smart view" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, intelligentes Regal"
+            "value" : "%@, intelligente Ansicht"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, estante inteligente"
+            "value" : "%@, vista inteligente"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, étagère intelligente"
+            "value" : "%@, vue intelligente"
           }
         }
       }
@@ -11238,6 +11238,28 @@
         }
       }
     },
+    "Choose a Shelf" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regal auswählen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir estante"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une étagère"
+          }
+        }
+      }
+    },
     "Choose Paper…" : {
       "localizations" : {
         "de" : {
@@ -14765,24 +14787,24 @@
         }
       }
     },
-    "Edit Smart Shelf" : {
+    "Edit Smart View" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Intelligentes Regal bearbeiten"
+            "value" : "Intelligente Ansicht bearbeiten"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Editar estante inteligente"
+            "value" : "Editar vista inteligente"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Modifier l’étagère intelligente"
+            "value" : "Modifier la vue intelligente"
           }
         }
       }
@@ -18183,6 +18205,28 @@
         }
       }
     },
+    "Import PDF as Notebook…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF als Notizbuch importieren …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar PDF como cuaderno…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer le PDF comme carnet…"
+          }
+        }
+      }
+    },
     "Import PDF…" : {
       "localizations" : {
         "de" : {
@@ -19486,6 +19530,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Continuer à modifier"
+          }
+        }
+      }
+    },
+    "Keep it off a shelf" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht auf ein Regal legen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ponerlo en un estante"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas le ranger sur une étagère"
           }
         }
       }
@@ -21847,6 +21913,28 @@
         }
       }
     },
+    "Move Notebooks Here…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizbücher hierher verschieben …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover cuadernos aquí…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer les carnets ici…"
+          }
+        }
+      }
+    },
     "Move Page" : {
       "localizations" : {
         "de" : {
@@ -23137,24 +23225,24 @@
         }
       }
     },
-    "New Smart Shelf" : {
+    "New Smart View" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neues intelligentes Regal"
+            "value" : "Neue intelligente Ansicht"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuevo estante inteligente"
+            "value" : "Nueva vista inteligente"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nouvelle étagère intelligente"
+            "value" : "Nouvelle vue intelligente"
           }
         }
       }
@@ -33775,68 +33863,68 @@
         }
       }
     },
-    "Smart Shelf" : {
+    "Smart View" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Intelligentes Regal"
+            "value" : "Intelligente Ansicht"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estante inteligente"
+            "value" : "Vista inteligente"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Étagère intelligente"
+            "value" : "Vue intelligente"
           }
         }
       }
     },
-    "Smart shelves" : {
+    "Views" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Intelligente Regale"
+            "value" : "Ansichten"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estantes inteligentes"
+            "value" : "Vistas"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Étagères intelligentes"
+            "value" : "Vues"
           }
         }
       }
     },
-    "Smart shelves couldn't be saved: %@" : {
+    "Smart views couldn't be saved: %@" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Intelligente Regale konnten nicht gesichert werden: %@"
+            "value" : "Intelligente Ansichten konnten nicht gesichert werden: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudieron guardar los estantes inteligentes: %@"
+            "value" : "No se pudieron guardar las vistas inteligentes: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les étagères intelligentes n’ont pas pu être enregistrées : %@"
+            "value" : "Les vues intelligentes n’ont pas pu être enregistrées : %@"
           }
         }
       }

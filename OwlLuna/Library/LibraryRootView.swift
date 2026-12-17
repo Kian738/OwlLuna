@@ -176,8 +176,7 @@ struct LibraryRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: open)
-        .incomingPDFs(incoming, active: !usesZoom || open == nil, leading: sidebarWidth, clearsSearch: open == nil,
-                      edge: open == nil ? .bottom : .top)
+        .incomingPDFs(incoming, active: !usesZoom || open == nil, edge: open == nil ? .bottom : .top)
         .editorCover($open, enabled: usesZoom, window: window) { item in
             EditorPanes(primary: item, sceneID: sceneID) { open = nil }
                 .environment(window)
@@ -265,7 +264,10 @@ struct LibraryRootView: View {
         }
         .onAppear {
             window.openNotebook = { id, page in Task { await perform(.open(id, page: page)) } }
-            incoming.toShelf = { shelfRequests.incomingPDFs += $0 }
+            incoming.toShelf = { urls, shelf in
+                shelfRequests.incomingPDFShelf = shelf
+                shelfRequests.incomingPDFs += urls
+            }
             incoming.open = { id, page in window.openNotebook?(id, page) }
             incoming.isOnShow = { id in shownID == id || window.beside?.id == id }
         }
@@ -329,7 +331,7 @@ struct LibraryRootView: View {
         // Only with files waiting is the splash asked: asking sends it away.
         guard !heldPDFs.isEmpty || !heldNotebooks.isEmpty else { return true }
         guard app.phase == .ready, curtain?.holds() != true else { return false }
-        incoming.receive(heldPDFs, store: store)
+        incoming.receive(heldPDFs, shelf: folder?.id, hasShelves: !folders.isEmpty)
         incoming.bringIn(heldNotebooks, shelf: folder?.id, store: store)
         heldPDFs = []
         heldNotebooks = []

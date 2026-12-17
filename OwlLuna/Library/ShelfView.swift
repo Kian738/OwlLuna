@@ -9,6 +9,11 @@ struct Shelf: Identifiable {
     var cloth: ClothColor?
 }
 
+private struct ShelfDestinationChoice: Identifiable {
+    let id = UUID()
+    let shelfID: UUID?
+}
+
 struct ShelfView: View {
     let scope: LibraryScope
     let zoomNamespace: Namespace.ID
@@ -54,6 +59,10 @@ struct ShelfView: View {
     @State private var isSelecting = false
     @State private var selection: Set<UUID> = []
     @State private var importingPDF = false
+    @State private var choosingPDFShelf = false
+    @State private var selectedPDFShelf: ShelfDestinationChoice?
+    @State private var pdfImportFolder: FolderRecord?
+    @State private var pendingDroppedPDFs: [URL] = []
     @State private var pdfImport: PDFImportRun?
     /// What is being dragged over the shelf, when the shelf would take it.
     @State private var dropping: ShelfDrop.Kind?
@@ -83,11 +92,11 @@ struct ShelfView: View {
         case .trash: String(localized: "Recently deleted")
         case .folder: folder?.name ?? String(localized: "Folder")
         case .tag(let name): name
-        case .smart(let id): store.smartShelves.first { $0.id == id }?.name ?? String(localized: "Smart Shelf")
+        case .smart(let id): store.smartShelves.first { $0.id == id }?.name ?? String(localized: "Smart View")
         }
     }
 
-    /// What a tag shelf or a smart shelf looks for. A smart shelf that has been deleted looks for nothing.
+    /// What a tag or Smart View looks for. A deleted Smart View looks for nothing.
     private var rule: TagRule? {
         switch scope {
         case .tag(let name): TagRule(tags: [name])
@@ -203,7 +212,7 @@ struct ShelfView: View {
         .overlay { if let dropping { dropHint(dropping) } }
         .onDrop(of: [.notebookReference, .pdf], delegate: ShelfDrop(takesPDFs: scope != .trash, dropping: $dropping,
                                                                      takesNotebook: takesNotebook, moveHere: moveHere) { providers in
-            Task { importPDFs(.success(await IncomingPDFs.receive(providers))) }
+           importDroppedPDFs(providers, folder: folder)
         })
         .safeAreaInset(edge: .top, spacing: 0) {
             if inStrip {
@@ -245,7 +254,7 @@ struct ShelfView: View {
         .toolbar { if isSelecting, !footInStrip { selectionBar(visible) } }
         .modifier(HiddenBar(hidden: inStrip))
         .fileImporter(isPresented: $importingPDF, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            importPDFs(result)
+            importPDFs(result, folder: pdfImportFolder)
         }
         .fullScreenCover(isPresented: $scanning) {
             DocumentScanner { images in
@@ -290,6 +299,12 @@ struct ShelfView: View {
                 .presentationDetents([.large])
                 .presentationSizing(.page)
         }
+        .sheet(isPresented: $choosingPDFShelf, onDismiss: resumePDFImport) {
+            ShelfDestinationPicker { shelf in
+                selectedPDFShelf = ShelfDestinationChoice(shelfID: shelf)
+                choosingPDFShelf = false
+            }
+        }
         .sheet(item: $tagging) { record in
             TagSheet(subject: record.title.orUntitled, initial: record.tags) { tags in
                 changes.setTags(tags, for: record, in: store, undoManager: undoManager)
@@ -327,7 +342,7 @@ struct ShelfView: View {
         .onChange(of: requests?.importPDF ?? false) { _, asked in
             guard asked else { return }
             requests?.importPDF = false
-            importingPDF = true
+            startPDFImport()
         }
         .onChange(of: requests?.scan ?? false) { _, asked in
             guard asked else { return }
@@ -336,8 +351,10 @@ struct ShelfView: View {
         }
         .onChange(of: requests?.incomingPDFs ?? [], initial: true) { _, urls in
             guard !urls.isEmpty else { return }
+            let shelfID = requests?.incomingPDFShelf
+            requests?.incomingPDFShelf = nil
             requests?.incomingPDFs = []
-            importPDFs(.success(urls))
+            importPDFs(.success(urls), folder: shelfID.flatMap { id in folders.first { $0.id == id } })
         }
         .task { importLaunchPDFs() }
     }
@@ -382,8 +399,47 @@ struct ShelfView: View {
     private func importLaunchPDFs() {
         #if DEBUG
         guard LaunchOptions.usesTestStorage, let paths = LaunchOptions.value("-importPDFs") else { return }
-        importPDFs(.success(paths.split(separator: ",").map { URL(filePath: String($0)) }))
+        importPDFs(.success(paths.split(separator: ",").map { URL(filePath: String($0)) }), folder: folder)
         #endif
+    }
+
+    private func startPDFImport() {
+        pdfImportFolder = folder
+        if folder == nil, scope != .trash, !folders.isEmpty {
+            choosingPDFShelf = true
+        } else {
+            importingPDF = true
+        }
+    }
+
+    private func resumePDFImport() {
+        guard let choice = selectedPDFShelf else {
+            for url in pendingDroppedPDFs { IncomingPDFs.discard(url) }
+            pendingDroppedPDFs = []
+            return
+        }
+        pdfImportFolder = choice.shelfID.flatMap { id in folders.first { $0.id == id } }
+        selectedPDFShelf = nil
+        if pendingDroppedPDFs.isEmpty {
+            importingPDF = true
+        } else {
+            let urls = pendingDroppedPDFs
+            pendingDroppedPDFs = []
+            importPDFs(.success(urls), folder: pdfImportFolder)
+        }
+    }
+
+    private func importDroppedPDFs(_ providers: [NSItemProvider], folder destination: FolderRecord?) {
+        Task {
+            let urls = await IncomingPDFs.receive(providers)
+            guard !urls.isEmpty else { return }
+            if destination != nil || folders.isEmpty {
+                importPDFs(.success(urls), folder: destination)
+            } else {
+                pendingDroppedPDFs += urls
+                choosingPDFShelf = true
+            }
+        }
     }
 
     // MARK: Shelves
@@ -961,7 +1017,7 @@ struct ShelfView: View {
                     Button { onQuickNote() } label: { Label("Quick Note", systemImage: "square.and.pencil") }
                     Button { onWhiteboard() } label: { Label("Whiteboard", systemImage: "scribble.variable") }
                         .accessibilityIdentifier("library.new.board")
-                    Button { importingPDF = true } label: { Label("Import PDF…", systemImage: "doc.richtext") }
+                    Button(action: startPDFImport) { Label("Import PDF…", systemImage: "doc.richtext") }
                     if DocumentScan.isAvailable {
                         Button(action: startScan) { Label("Scan Documents…", systemImage: "doc.viewfinder") }
                     }
@@ -1180,7 +1236,7 @@ struct ShelfView: View {
             EmptyShelf(title: String(localized: "Your shelf is ready."),
                        message: String(localized: "Create a notebook to start writing, or import a PDF to annotate.")) {
                 Button("New Notebook", action: onCreate).buttonStyle(.owlLuna(.primary))
-                Button("Import PDF") { importingPDF = true }.buttonStyle(.owlLuna)
+                Button("Import PDF", action: startPDFImport).buttonStyle(.owlLuna)
             } illustration: {
                 ShelfIllustration()
             }
@@ -1206,17 +1262,17 @@ struct ShelfView: View {
         }
     }
 
-    /// Each PDF comes in on its own, after any still coming in, and into the folder on show when it was chosen.
-    /// A copy made for the app, by a share, a drop or the icon, goes once its import has ended.
-    private func importPDFs(_ result: Result<[URL], Error>) {
+    /// Each PDF comes in on its own, after any still coming in, and into the chosen shelf.
+    /// A copy made for the app by a share, drop or icon is removed after its import ends.
+    private func importPDFs(_ result: Result<[URL], Error>, folder destination: FolderRecord?) {
         do {
-            let urls = try result.get(), folder = folder, store = store
+            let urls = try result.get(), store = store
             guard !urls.isEmpty else { return }
             let run = pdfImport.flatMap { $0.isFinished ? nil : $0 } ?? PDFImportRun()
             pdfImport = run
             run.add(urls) { url, password, progress in
                 defer { IncomingPDFs.discard(url) }
-                try await store.importPDF(from: url, folder: folder, password: password, progress: progress)
+                try await store.importPDF(from: url, folder: destination, password: password, progress: progress)
             }
         } catch {
             errorMessage = error.localizedDescription
