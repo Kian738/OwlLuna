@@ -33,7 +33,7 @@ final class HeldMenuUITests: XCTestCase {
         let chevron = app.buttons["New Menu"].firstMatch
         XCTAssertTrue(chevron.waitForExistence(timeout: 30), "the chevron stands beside New once the library has notebooks")
         chevron.tap()
-        let importPDF = app.buttons["Import PDF…"].firstMatch
+        let importPDF = app.buttons["Import PDF as Notebook…"].firstMatch
         XCTAssertTrue(importPDF.waitForExistence(timeout: 5), "a tap on the chevron opens the New card")
         XCTAssertFalse(app.textFields["Title"].exists, "the chevron doesn't start a notebook")
         app.buttons["New Notebook"].firstMatch.tap()
@@ -65,7 +65,7 @@ final class HeldMenuUITests: XCTestCase {
         app.launch()
         let new = app.buttons["New"].firstMatch
         XCTAssertTrue(new.waitForExistence(timeout: 30), "New is in the bar")
-        let importPDF = app.buttons["Import PDF…"].firstMatch, title = app.textFields["Title"], cancel = app.buttons["Cancel"].firstMatch
+        let importPDF = app.buttons["Import PDF as Notebook…"].firstMatch, title = app.textFields["Title"], cancel = app.buttons["Cancel"].firstMatch
         new.press(forDuration: 1)
         XCTAssertTrue(importPDF.waitForExistence(timeout: 5), "holding New opens its card")
         XCTAssertFalse(title.exists, "letting go of a held New doesn't start a notebook")

@@ -80,7 +80,6 @@ struct LibrarySidebar: View {
             } header: {
                 Text("Shelves").metaStyle(.footnote).sidebarInset()
             }
-            // Tags appear once something is tagged; a shelf saved earlier stays reachable after its tags have gone.
             if !tags.isEmpty || !store.smartShelves.isEmpty {
                 Section {
                     ForEach(store.smartShelves) { shelf in
@@ -88,27 +87,21 @@ struct LibrarySidebar: View {
                             .scoped(.smart(shelf.id), chosen: scope)
                             .heldMenu(Text(shelf.name)) { smartMenu(shelf, tags: tags) }
                     }
-                    if !tags.isEmpty {
-                        Button { shelfDraft = SmartShelfDraft(tags: tags.map(\.name)) } label: {
-                            addLabel("New Smart Shelf", systemImage: "plus.rectangle.on.rectangle")
-                        }
-                        .accessibilityIdentifier("sidebar.newSmartShelf")
-                        .background(CellFocusRing(shown: true))
-                        .listRowBackground(Color.clear)
-                    }
-                } header: {
-                    Text("Smart shelves").metaStyle(.footnote).sidebarInset()
-                }
-            }
-            if !tags.isEmpty {
-                Section {
                     ForEach(tags) { tag in
                         tagRow(tag)
                             .scoped(.tag(tag.name), chosen: scope)
                             .heldMenu(Text(tag.name)) { tagMenu(tag) }
                     }
+                    if !tags.isEmpty {
+                        Button { shelfDraft = SmartShelfDraft(tags: tags.map(\.name)) } label: {
+                            addLabel("New Smart View", systemImage: "plus.rectangle.on.rectangle")
+                        }
+                        .accessibilityIdentifier("sidebar.newSmartView")
+                        .background(CellFocusRing(shown: true))
+                        .listRowBackground(Color.clear)
+                    }
                 } header: {
-                    Text("Tags").metaStyle(.footnote).sidebarInset()
+                    Text("Views").metaStyle(.footnote).sidebarInset()
                 }
             }
         }
@@ -193,7 +186,7 @@ struct LibrarySidebar: View {
 
     private func smartRow(_ shelf: SmartShelf) -> some View {
         row(shelf.name, icon: "line.3.horizontal.decrease.circle", count: nil)
-            .accessibilityLabel(String(localized: "\(shelf.name), smart shelf"))
+            .accessibilityLabel(String(localized: "\(shelf.name), smart view"))
             .accessibilityValue(Text(shelf.tags.formatted(.list(type: shelf.match == .all ? .and : .or))))
             .accessibilityIdentifier("smart.\(shelf.name)")
     }

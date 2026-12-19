@@ -766,7 +766,7 @@ final class LibraryStore {
                 do { try file.write(root) } catch { return error.localizedDescription }
                 return nil
             }.value
-            if let failure { self?.lastError = String(localized: "Smart shelves couldn't be saved: \(failure)") }
+            if let failure { self?.lastError = String(localized: "Smart views couldn't be saved: \(failure)") }
             self?.onShelvesSaved?()
         }
     }
