@@ -397,6 +397,7 @@ final class LibraryStore {
         }
         saveIndex()
         guard !moved.isEmpty else { return }
+        for id in deleted { ZoomLocks.unlock(id, in: defaults) }
         Task.detached(priority: .utility) {
             for url in moved { try? FileManager.default.removeItem(at: url) }
         }
@@ -613,31 +614,19 @@ final class LibraryStore {
         writeFolders(since: before)
     }
 
-    /// Puts a folder inside another, or back at the top level, after the folders already there.
+    /// Puts a folder inside another or at the top level, before `next` among the folders there or after them all.
     @discardableResult
-    func moveFolder(_ folder: FolderRecord, into parent: FolderRecord?) -> Bool {
-        let folders = allFolders()
-        guard folder.parentID != parent?.id, FolderTree(folders: folders).canMove(folder.id, into: parent?.id) else { return false }
-        let before = folderEntries()
+    func moveFolder(_ folder: FolderRecord, into parent: FolderRecord?, before next: UUID? = nil) -> Bool {
+        let folders = allFolders(), tree = FolderTree(folders: folders)
+        let standing = tree.children(of: parent?.id)
+        var order = standing.filter { $0 != folder.id }
+        order.insert(folder.id, at: next.flatMap(order.firstIndex) ?? order.endIndex)
+        guard folder.parentID != parent?.id || order != standing, tree.canMove(folder.id, into: parent?.id) else { return false }
+        let before = folderEntries(), byID = Dictionary(folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         folder.parentID = parent?.id
-        folder.sortIndex = (folders.map(\.sortIndex).max() ?? -1) + 1
+        for (index, id) in order.enumerated() { byID[id]?.sortIndex = index }
         saveFolders(since: before)
         return true
-    }
-
-    /// Reorders the sidebar's rows. A folder keeps its parent: it takes the place among its own siblings that the drop gives it.
-    func moveFolders(_ rows: [FolderRecord], from source: IndexSet, to destination: Int) {
-        let before = folderEntries()
-        var ordered = rows
-        ordered.move(fromOffsets: source, toOffset: destination)
-        let moved = Set(source.map { rows[$0].id })
-        var tree = FolderTree(folders: allFolders())
-        for group in Set(rows.filter { moved.contains($0.id) }.map { tree.parent(of: $0.id) }) {
-            let siblings = ordered.filter { tree.parent(of: $0.id) == group }
-            for (index, sibling) in siblings.enumerated() { sibling.sortIndex = index }
-            tree = FolderTree(folders: allFolders())
-        }
-        saveFolders(since: before)
     }
 
     /// Sorts every level by name.
@@ -800,7 +789,9 @@ final class LibraryStore {
             return new
         }()
         let oldTitle = record.title, oldTags = [record.tagsRaw, record.pageTagsRaw]
-        var changed = record.apply(manifest, issues: record.issueCount) || existing == nil
+        let assets = NotebookPackage(root: root, id: manifest.id).assetsDirectory
+        let firstPageKey = manifest.pages.first.map { PageThumbnailer.firstPageKey(for: $0, assets: assets) }
+        var changed = record.apply(manifest, issues: record.issueCount, firstPageKey: firstPageKey) || existing == nil
         if existing == nil || record.title != oldTitle || [record.tagsRaw, record.pageTagsRaw] != oldTags { searchVersion &+= 1 }
         let folderID = manifest.library.folderID
         if record.folder?.id != folderID {
@@ -1006,6 +997,8 @@ extension LibraryStore {
         // A change still waiting to be written goes in first, or the index would take the file from before it.
         await finishWritingNotebooks()
         let named = report.map { Set($0.pulled + $0.stateReceived + $0.conflictCopies) } ?? []
+        // A page drawn while the sync was changing its notebook may show it as it was.
+        if report?.pulled.isEmpty == false { PageThumbnailer.forget() }
         await readAgain(rescanning: named)
         await settleJournal()
     }

@@ -16,10 +16,10 @@ final class PageResizeTests: XCTestCase {
         try? await Task.sleep(for: .seconds(seconds))
     }
 
-    private func makeDocument(items: [PageItem] = []) async throws -> NotebookDocument {
+    private func makeDocument(pages count: Int = 5, items: [PageItem] = []) async throws -> NotebookDocument {
         let root = temporaryRoot(self)
-        var pages = (0..<5).map { _ in paper.newPage() }
-        pages[2].items = items
+        var pages = (0..<count).map { _ in paper.newPage() }
+        if !items.isEmpty { pages[2].items = items }
         let manifest = NotebookManifest(title: "Resize", defaults: paper, pages: pages)
         try await NotebookPackage(root: root, id: manifest.id).create(manifest)
         return try await NotebookDocument.open(manifest.id, root: root)
@@ -49,7 +49,7 @@ final class PageResizeTests: XCTestCase {
         window.overrideUserInterfaceStyle = .light
         addTeardownBlock { @MainActor in window.isHidden = true }
         controller.view.layoutIfNeeded()
-        for _ in 0..<100 where controller.canvas(forPage: 0)?.isLoaded != true { await pause(0.05) }
+        await waitUntil { controller.canvas(forPage: 0)?.isLoaded == true }
         await pause(0.2)
         return (session, controller, window)
     }
@@ -168,6 +168,19 @@ final class PageResizeTests: XCTestCase {
         XCTAssertEqual(session.currentPage, 2)
     }
 
+    /// A scroll goes a little further up than Go to Page does. On an iPhone a page shorter than the screen always stands there.
+    func testPagesAsFarUpAsTheyGoStayThereWhenTurning() async throws {
+        for count in [1, 5] {
+            let (_, controller, window) = try await show(try await makeDocument(pages: count))
+            let scroll = try scrollView(of: controller)
+            scroll.contentOffset.y = -scroll.contentInset.top
+            for size in [landscape, portrait, landscape] {
+                await resize(window, controller, to: size)
+                XCTAssertEqual(scroll.contentOffset.y, -scroll.contentInset.top, accuracy: 1, "\(count) pages, \(size.width) points wide")
+            }
+        }
+    }
+
     func testDraggingADividerMagnifiesThePagesUntilTheWidthRests() async throws {
         let (_, controller, window) = try await show(try await makeDocument())
         let point = CGPoint(x: 306, y: 560)
@@ -183,12 +196,41 @@ final class PageResizeTests: XCTestCase {
         let scroll = try scrollView(of: controller)
         XCTAssertNotEqual(scroll.zoomScale, 1, accuracy: 0.01, "in between, what was laid out is magnified")
 
-        for _ in 0..<60 where scroll.zoomScale != 1 { await pause(0.05) }
+        await waitUntil { scroll.zoomScale == 1 }
         XCTAssertEqual(controller.bakeCount - bakes, 2, "once the width rests the pages are laid out again, once")
         XCTAssertEqual(scroll.zoomScale, 1)
         assertNear(try place(of: point, onPage: 2, controller), CGPoint(x: 310, y: portrait.height / 2), 2, "and nothing moves as they are")
         let canvas = try XCTUnwrap(controller.canvas(forPage: 2))
         XCTAssertEqual(canvas.zoomScale, 620 / (sheet.width + PageStackLayout.margin * 2), accuracy: 0.001)
+    }
+
+    /// With one page at a time. An unfolded iPhone Duo has a column of pages beside it, which goes in Focus Mode and in Find.
+    func testAPageOnItsOwnKeepsItsPlaceAsWhatIsBesideItComesAndGoes() async throws {
+        let (session, controller, window) = try await show(try await makeDocument(), under: 50)
+        controller.setPageFlow(.single)
+        session.go(to: 2, animated: false)
+        // Near enough to the page's middle for it to be scrolled there at either zoom.
+        let point = CGPoint(x: 306, y: 420)
+        for zoom: CGFloat in [1.5, 3] {
+            controller.setZoom(zoom)
+            try bring(point, to: middle, controller)
+            let before = try place(of: point, onPage: 2, controller)
+            for width in [portrait.width - 132, portrait.width] {
+                controller.view.frame.size.width = width
+                controller.view.layoutIfNeeded()
+                await pause(0.4)
+                assertNear(try share(of: point, onPage: 2, controller), middle, 0.01, "at \(zoom)×, \(width) points wide")
+            }
+            assertNear(try place(of: point, onPage: 2, controller), before, 2, "at \(zoom)×, it is back where it was")
+        }
+
+        // As the window turns, it goes to its top.
+        window.frame.size = landscape
+        controller.view.frame.size = CGSize(width: landscape.width, height: landscape.height - 50)
+        controller.view.layoutIfNeeded()
+        let view = try XCTUnwrap(controller.view), slot = try XCTUnwrap(controller.canvas(forPage: 2)?.superview)
+        XCTAssertEqual(try place(of: .zero, onPage: 2, controller).y,
+                       view.convert(CGPoint.zero, to: nil).y + view.safeAreaInsets.top + PageStackLayout.margin / 2 * slot.bounds.width / sheet.width, accuracy: 1)
     }
 
     // MARK: What is being worked on

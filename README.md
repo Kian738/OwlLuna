@@ -4,7 +4,7 @@
 
 A free, open-source alternative to Goodnotes and Notability for iPad, with no subscriptions, no ads, no accounts and no tracking. Your notes stay on your device, with a copy in your own private iCloud storage if you turn sync on. OwlLuna runs on iPhone and Mac too.
 
-[**Join the beta on TestFlight**](https://testflight.apple.com/join/68jmH6R7) · [Website](https://owaisazmal.github.io/OwlLuna/) · [Benchmarks](https://owaisazmal.github.io/OwlLuna/benchmarks/) · [Discussions](https://github.com/owaisazmal/OwlLuna/discussions)
+[**Download on the App Store**](https://apps.apple.com/app/id6821751487) · [Website](https://owaisazmal.github.io/OwlLuna/) · [Benchmarks](https://owaisazmal.github.io/OwlLuna/benchmarks/) · [Discussions](https://github.com/owaisazmal/OwlLuna/discussions)
 
 <p>
   <picture>
@@ -20,14 +20,11 @@ A free, open-source alternative to Goodnotes and Notability for iPad, with no su
   <tr><th align="left">Made&nbsp;with</th><td>Apple frameworks only: SwiftUI, PencilKit, PDFKit, Vision and SwiftData. No third-party code.</td></tr>
 </table>
 
-## Try the beta
+## Get it
 
-OwlLuna is in a free TestFlight beta. No Mac is needed.
+OwlLuna is free on the [App Store](https://apps.apple.com/app/id6821751487), for iPad with iPadOS 18 or later and iPhone with iOS 18 or later.
 
-1. On an iPad with iPadOS 18 or later, install TestFlight from the App Store.
-2. Open <https://testflight.apple.com/join/68jmH6R7> on that iPad. TestFlight offers to install OwlLuna.
-
-The App Store version comes later. To build it yourself, see [Build from source](#build-from-source).
+To try new versions before they come out, join the [TestFlight beta](https://testflight.apple.com/join/68jmH6R7). To build it yourself, see [Build from source](#build-from-source).
 
 ## What it does
 
@@ -60,7 +57,7 @@ The whole list, area by area:
 <summary><b>Writing</b>: pens, shapes, the lasso, Pencil gestures, handwriting to text, whiteboards</summary>
 
 - Apple Pencil writing with palm rejection, pressure and tilt.
-- A tool tray of up to eight pens (pen, fineliner, fountain, calligraphy, pencil, highlighter, crayon, watercolour), an eraser for whole or partial strokes that can be kept to the highlighter, a lasso, and the shortcuts you pick: Picture, Text Box, Sticker, Link, Study Tape, Ruler, Zoom Window, Handwriting to Text and Shapes.
+- A tool tray of up to eight pens (pen, fineliner, fountain, calligraphy, pencil, highlighter, crayon, watercolour), an eraser for whole or partial strokes that can be kept to the highlighter, a lasso, and the shortcuts you pick: Picture, Text Box, Sticker, Link, Study Tape, Ruler, Zoom Window, Handwriting to Text and Shapes. Hold it and slide it to the top, the bottom or either side.
 - Draw and hold: rest the pen at the end of a line, circle, rectangle or other straight-sided shape and it straightens. A hooked or barbed line becomes an arrow.
 - Line Smoothness: a setting that squares or rounds the corners of what the pen and fineliner write, with a slip of paper in Settings to try it on.
 - Shapes: drag out a line, arrow, circle, rectangle or triangle in the current pen's ink.
@@ -70,8 +67,8 @@ The whole list, area by area:
 - Handwriting to text, read on the device: convert a selection, or have writing set as type as you go. Translate it with Apple's translator.
 - A zoom window for writing small and neat.
 - Whiteboards: a page with no edges, for diagrams and brainstorming.
-- Zoom up to 5× with sharp ink, Fit Width (⌘0) and Fit Page (⌘9).
-- Undo and redo for ink and page changes, and keyboard shortcuts for most actions.
+- Zoom up to 5× with sharp ink, with a pinch or by picking a percentage, and lock the zoom so a pinch can't change it. Fit Width is ⌘0 and Fit Page ⌘9.
+- Undo and redo for ink and page changes, a wheel to go through many steps when you hold either, and keyboard shortcuts for most actions.
 - Draw with the Pencil only, or with a finger too.
 - Pages scrolled continuously, or shown one at a time and turned with a swipe.
 - Focus mode (⌃⌘F), notebook tabs, and two notebooks side by side in one window.
@@ -83,6 +80,7 @@ The whole list, area by area:
 
 - Present one page at a time (⌥⌘↩), with a laser pointer.
 - On a second screen the audience sees only the page. The iPad keeps the controls, presenter notes, the next page and a timer.
+- Or go on writing with every tool while the second screen shows only the page, as you see it or always whole.
 
 </details>
 

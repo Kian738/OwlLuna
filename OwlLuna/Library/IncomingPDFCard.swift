@@ -24,6 +24,7 @@ final class IncomingPDFDesk {
     @ObservationIgnored var open: (UUID, UUID?) -> Void = { _, _ in }
 
     var waits: Bool { !asking.isEmpty && !showsShelfPicker }
+    var isAsking: Bool { !asking.isEmpty || showsShelfPicker || notebookRun?.isAsking == true }
 
     /// An active shelf is the destination; otherwise, choose one if shelves exist.
     func receive(_ urls: [URL], shelf: UUID?, hasShelves: Bool) {
@@ -140,20 +141,30 @@ private struct IncomingPDFStage: ViewModifier {
 }
 
 @MainActor
-private final class FrontSpot {
+final class FrontSpot {
     weak var view: UIView?
 
     var isFront: Bool {
         guard let view, var top = view.window?.rootViewController else { return false }
         while let presented = top.presentedViewController {
-            if presented.isBeingDismissed { return false }
+            if presented.isBeingDismissed || presented.isBeingPresented { return false }
             top = presented
         }
         return view.isDescendant(of: top.view)
     }
+
+    /// Whether the screen is being taken down, with whatever is presented over it.
+    var isLeaving: Bool {
+        var responder: UIResponder? = view
+        while let current = responder {
+            if (current as? UIViewController)?.isBeingDismissed == true { return true }
+            responder = current.next
+        }
+        return false
+    }
 }
 
-private struct FrontProbe: UIViewRepresentable {
+struct FrontProbe: UIViewRepresentable {
     let spot: FrontSpot
 
     func makeUIView(context: Context) -> UIView {

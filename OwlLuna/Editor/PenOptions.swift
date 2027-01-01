@@ -7,6 +7,8 @@ struct PenOptions: View {
     let toolbox: Toolbox
     let onDark: Bool
     let turned: Bool
+    /// The pens stand one over another, so they move up and down.
+    var upright = false
     let remove: () -> Void
     @State private var mixing = false
     @AppStorage(SettingsKey.evenHighlights) private var evenHighlights = false
@@ -39,7 +41,7 @@ struct PenOptions: View {
                 InkLabel(kind: ink, breadth: pen.widthTravel, ink: colour, paper: paper, night: night)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(pen.kindName).font(.headline).foregroundStyle(Color.ink)
-                    Text(pen.opacity < 1 ? "\(colourName), \(pen.opacityName)" : colourName).font(.footnote).foregroundStyle(Color.textSecondary)
+                    Text(pen.opacity < 1 ? String(localized: "\(colourName), \(pen.opacityName)") : colourName).font(.footnote).foregroundStyle(Color.textSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,10 +93,10 @@ struct PenOptions: View {
     private func place(_ pen: ToolPreset) -> some View {
         let pens = toolbox.shelf.usable, index = pens.firstIndex { $0.id == id } ?? 0
         return HStack(spacing: 0) {
-            Button { toolbox.shelf.move(id, by: -1) } label: { Label("Move Left", systemImage: "arrow.left") }
+            Button { toolbox.shelf.move(id, by: -1) } label: { Label(upright ? "Move Up" : "Move Left", systemImage: upright ? "arrow.up" : "arrow.left") }
                 .disabled(index == 0)
                 .accessibilityIdentifier("editor.tools.pen.left")
-            Button { toolbox.shelf.move(id, by: 1) } label: { Label("Move Right", systemImage: "arrow.right") }
+            Button { toolbox.shelf.move(id, by: 1) } label: { Label(upright ? "Move Down" : "Move Right", systemImage: upright ? "arrow.down" : "arrow.right") }
                 .disabled(index >= pens.count - 1)
                 .accessibilityIdentifier("editor.tools.pen.right")
             Spacer(minLength: 0)

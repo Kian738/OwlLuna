@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import StoreKit
 
 struct OpenNotebook: Identifiable, Hashable {
     let id: UUID
@@ -19,15 +20,17 @@ struct LibraryRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \FolderRecord.sortIndex) private var folders: [FolderRecord]
     @State private var scope: LibraryScope? = .all
+    /// The folders gone through by the cases on their shelves, which an iPhone's Back returns through.
+    @State private var trail: [UUID] = []
     @State private var open: OpenNotebook?
     @State private var showingSettings = false
     @State private var creating = false
-    @State private var quickNoteError: String?
     @State private var creatingQuickNote = false
     @Environment(AppModel.self) private var app
     @Environment(LaunchCurtain.self) private var curtain: LaunchCurtain?
     @State private var sceneID: String?
     @State private var changes = LibraryChangeCenter()
+    @State private var libraryUndo = UndoManager()
     @State private var openingToday = false
     @State private var triedRestore = false
     @State private var performingAction = false
@@ -46,6 +49,7 @@ struct LibraryRootView: View {
     @Namespace private var zoom
     @State private var sidebar = SidebarControl()
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.requestReview) private var requestReview
     @State private var rootWidth: CGFloat = 0
     @State private var detailWidth: CGFloat = 0
     @State private var verticalBar: VerticalBar?
@@ -69,6 +73,25 @@ struct LibraryRootView: View {
 
     private var folder: FolderRecord? { scope?.folder(in: folders) }
 
+    /// The place on show as the sidebar and the thumb index choose it, from where Back goes to the list of them.
+    private var chosenScope: Binding<LibraryScope?> {
+        Binding(get: { scope }, set: { if $0 != scope { (scope, trail) = ($0, []) } })
+    }
+
+    /// Opens a folder from the shelf. One inside the folder on show is a step on, and the one that is in is a step back.
+    private func showFolder(_ id: UUID) {
+        if trail.last == id { trail.removeLast() } else if let folder, folder.parentID != id { trail.append(folder.id) }
+        scope = .folder(id)
+    }
+
+    /// The folder an iPhone's Back returns to; nil for the list of places.
+    private var cameFrom: String? { trail.reversed().compactMap { id in folders.first { $0.id == id }?.name }.first }
+
+    private func goBack() {
+        trail.removeAll { id in !folders.contains { $0.id == id } }
+        scope = trail.popLast().map(LibraryScope.folder)
+    }
+
     /// An iPhone Duo keeps the library's places in its vertical bar instead of a sidebar, or opened upright along its top band.
     private var strip: ThumbIndex.Strip? {
         .of(bar: verticalBar, band: topBand, compact: sizeClass == .compact, phone: Device.isPhone)
@@ -80,7 +103,8 @@ struct LibraryRootView: View {
         ShelfView(scope: scope ?? .all, zoomNamespace: zoom, onOpen: { openNotebook($0.id) },
                   onOpenPage: { openNotebook($0.id, pageID: $1) },
                   onOpenZoomed: { openNotebook($0.id, pageID: $1, zoomSource: $2) }, onCreate: { creating = true },
-                  onQuickNote: quickNote, onWhiteboard: newWhiteboard, isCovered: open != nil || creating || showingSettings || showingShelves)
+                  onQuickNote: quickNote, onWhiteboard: newWhiteboard, onShowFolder: showFolder,
+                  isCovered: open != nil || creating || showingSettings || showingShelves)
     }
 
     @ViewBuilder
@@ -92,9 +116,10 @@ struct LibraryRootView: View {
                 .environment(\.libraryInStrip, true)
                 .sheet(isPresented: $showingShelves) {
                     NavigationStack {
-                        LibrarySidebar(scope: $scope, showingSettings: Binding(get: { false }, set: { if $0 { openSettingsFromShelves() } }),
+                        LibrarySidebar(scope: chosenScope, showingSettings: Binding(get: { false }, set: { if $0 { openSettingsFromShelves() } }),
                                        hideSidebar: { showingShelves = false })
                     }
+                    .background(LibraryUndoKeys())
                     .environment(changes)
                     .presentationCornerRadius(Radius.sheet)
                     .appModels()
@@ -102,11 +127,12 @@ struct LibraryRootView: View {
                 .onChange(of: scope) { showingShelves = false }
         } else {
             NavigationSplitView {
-                LibrarySidebar(scope: $scope, showingSettings: $showingSettings, hideSidebar: hidesSidebar ? { sidebar.toggle() } : nil)
+                LibrarySidebar(scope: chosenScope, showingSettings: $showingSettings, hideSidebar: hidesSidebar ? { sidebar.toggle() } : nil)
+                    .background { if sizeClass == .compact, scope == nil, libraryInFront { LibraryUndoKeys() } }
             } detail: {
                 NavigationStack {
                     shelf.modifier(BoardSidebarToggle(shows: sizeClass == .regular && !sidebarBeside) { sidebar.toggle() })
-                        .modifier(PlateBack(shows: Device.isPhone && sizeClass == .compact) { scope = nil })
+                        .modifier(PlateBack(shows: Device.isPhone && sizeClass == .compact, folder: cameFrom, action: goBack))
                 }
                 .makesRoomForTrafficLights()
                 .background(SidebarAnchor(control: sidebar))
@@ -119,7 +145,7 @@ struct LibraryRootView: View {
     @ViewBuilder
     private var thumbIndex: some View {
         if let strip {
-            let index = ThumbIndex(scope: $scope, strip: strip, onCreate: { creating = true }, onQuickNote: quickNote, onWhiteboard: newWhiteboard,
+            let index = ThumbIndex(scope: chosenScope, strip: strip, onCreate: { creating = true }, onQuickNote: quickNote, onWhiteboard: newWhiteboard,
                                    onShelves: { showingShelves = true }, onSettings: { showingSettings = true })
             switch strip {
             case .column(let bar):
@@ -155,7 +181,9 @@ struct LibraryRootView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rootWidth = $0 }
             .tint(Color.accentColor)
             .environment(changes)
+            .environment(\.libraryUndo, libraryUndo)
             .environment(shelfRequests)
+            .environment(window)
             .accessibilityHidden(editorCoversLibrary)
             .disabled(editorCoversLibrary)
             .onChange(of: strip) { old, new in turning = old != nil && new == nil }
@@ -177,8 +205,10 @@ struct LibraryRootView: View {
         }
         .animation(.easeInOut(duration: 0.18), value: open)
         .incomingPDFs(incoming, active: !usesZoom || open == nil, edge: open == nil ? .bottom : .top)
+        .libraryNotices(window, active: !usesZoom || open == nil)
         .editorCover($open, enabled: usesZoom, window: window) { item in
             EditorPanes(primary: item, sceneID: sceneID) { open = nil }
+                .libraryNotices(window, active: true)
                 .environment(window)
                 .appModels(app)
                 .risesIntoTitlebar()
@@ -210,7 +240,6 @@ struct LibraryRootView: View {
                 if case .success(let files) = result { incoming.bringIn(files, shelf: folder?.id, store: store) }
             }
         }
-        .notice("The note couldn't be created", message: $quickNoteError)
         .onChange(of: app.sync.question, initial: true) { _, question in syncQuestion = question }
         .notice(Text(SyncQuestion.title(syncQuestion ?? .firstSync)),
                 // Taken down because something came in front of the library, the question still stands for when it is back.
@@ -247,6 +276,9 @@ struct LibraryRootView: View {
                 window.beside = nil
                 window.active = nil
                 libraryWaits = false
+                if $0 != nil { askForRating() }
+            } else {
+                window.closedSaved = false
             }
             rememberWindow()
         }
@@ -269,7 +301,7 @@ struct LibraryRootView: View {
                 shelfRequests.incomingPDFs += urls
             }
             incoming.open = { id, page in window.openNotebook?(id, page) }
-            incoming.isOnShow = { id in shownID == id || window.beside?.id == id }
+            window.isUnderCard = { [weak desk = incoming] in desk?.isAsking ?? false }
         }
         .task { await shareLaunchPDFs() }
         .task(id: app.phase) { await openWhatWaits() }
@@ -406,7 +438,7 @@ struct LibraryRootView: View {
                 openNotebook(id, pageID: page)
             }
         } catch {
-            quickNoteError = error.localizedDescription
+            window.quickNoteError = error.localizedDescription
         }
     }
 
@@ -420,7 +452,7 @@ struct LibraryRootView: View {
                 let (id, page) = try await todayPage()
                 openNotebook(id, pageID: page, zoomSource: scope == .all ? "today-\(id.uuidString)" : nil)
             } catch {
-                quickNoteError = error.localizedDescription
+                window.quickNoteError = error.localizedDescription
             }
         }
     }
@@ -481,6 +513,25 @@ struct LibraryRootView: View {
         open == nil && !creating && !showingSettings && !creatingQuickNote && app.phase == .ready && curtain?.isUp != true
     }
 
+    private func askForRating() {
+        // Not after a close that went wrong, nor when the notebook only made way for another.
+        guard window.takeClosedSaved(), !performingAction, RatingAsk.isAllowed, RatingAsk.notebookClosed() else { return }
+        Task {
+            // Once the editor has gone back into its cover, and only if nothing else came in front.
+            try? await Task.sleep(for: .seconds(1))
+            guard libraryInFront, syncQuestion == nil, !performingAction, !NotebookLock.shared.isAsking, windowIsClear else { return }
+            RatingAsk.asked()
+            requestReview()
+        }
+    }
+
+    /// This window is being worked in and shows nothing over the library. Left due otherwise, to ask another time.
+    private var windowIsClear: Bool {
+        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.session.persistentIdentifier == sceneID }) as? UIWindowScene,
+              scene.activationState == .foregroundActive else { return false }
+        return !scene.windows.contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
     private func quickNote() { createAndOpen { try await store.createQuickNote(folder: folder) } }
 
     private func newWhiteboard() { createAndOpen { try await store.createWhiteboard(folder: folder) } }
@@ -493,7 +544,7 @@ struct LibraryRootView: View {
             do {
                 openNotebook(try await create())
             } catch {
-                quickNoteError = error.localizedDescription
+                window.quickNoteError = error.localizedDescription
             }
         }
     }
@@ -513,8 +564,10 @@ struct LibraryRootView: View {
         }
         let title = record.title.orUntitled
         Task {
-            guard await NotebookLock.shared.unlock(id, title: title), open == nil else { return }
-            show(notebook)
+            guard await NotebookLock.shared.unlock(id, title: title) else { return }
+            if open == nil { return show(notebook) }
+            // Another notebook opened first. This one has no editor to lock it again.
+            if open?.id != id { NotebookLock.shared.lock(id) }
         }
     }
 

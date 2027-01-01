@@ -360,6 +360,24 @@ final class PencilGestureTests: XCTestCase {
     private let written = [stroke(from: CGPoint(x: 110, y: 110), to: CGPoint(x: 200, y: 114)), stroke(from: CGPoint(x: 120, y: 104), to: CGPoint(x: 150, y: 120)),
                            stroke(from: CGPoint(x: 100, y: 400), to: CGPoint(x: 300, y: 400))]
 
+    /// PencilKit stops the app when a stroke with no points is asked for its date or its line.
+    func testAStrokeWithNoPointsIsTakenOffThePage() async throws {
+        setScribbleErasing(true)
+        let open = try await OpenPage.open(self, ink: written)
+        let (document, canvas) = (open.document, open.canvas)
+        for ink in [PKInkingTool.InkType.pen, .marker] {
+            canvas.tool = PKInkingTool(ink, color: .black, width: 3)
+            canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + [pen([], ink: ink)])
+            await pause(0.2)
+            XCTAssertEqual([canvas.drawing.strokes.count, open.ink.count], [3, 3])
+            XCTAssertFalse(document.undoManager.canUndo, "and leaves no step")
+        }
+        canvas.tool = PKInkingTool(.pen, color: .black, width: 3)
+        canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + [pen(mmm)])
+        await pause(0.2)
+        XCTAssertEqual([canvas.drawing.strokes.count, open.ink.count], [4, 4], "the next stroke lands as ever")
+    }
+
     /// The stroke-end path on a real canvas: the scribble never reaches the document, and one undo brings the ink back.
     func testAScribbleOnTheCanvasErasesAsOneUndoStepAndALoopStartsASelection() async throws {
         setScribbleErasing(true)
@@ -462,7 +480,7 @@ final class PencilGestureTests: XCTestCase {
         await open.draw(loop, resting: 0.6)
         XCTAssertTrue(open.session.canKeepHeldLoop, "a round one can be kept")
         open.controller.keepHeldLoop()
-        await pause(0.2)
+        await waitUntil(after: 0.2) { open.document.undoManager.undoActionName == "Straighten Shape" }
         XCTAssertEqual(open.session.mode, .writing, "Keep Circle goes back to writing")
         XCTAssertFalse(open.session.canKeepHeldLoop)
         XCTAssertEqual(open.ink.count, 4)
@@ -555,7 +573,7 @@ struct OpenPage {
         window.makeKeyAndVisible()
         test.addTeardownBlock { @MainActor in window.isHidden = true }
         controller.view.layoutIfNeeded()
-        for _ in 0..<100 where controller.canvas(forPage: 0)?.isLoaded != true { try? await Task.sleep(for: .seconds(0.05)) }
+        await waitUntil { controller.canvas(forPage: 0)?.isLoaded == true }
         let canvas = try XCTUnwrap(controller.canvas(forPage: 0))
         canvas.tool = PKInkingTool(.pen, color: .black, width: 3)
         return OpenPage(document: document, session: session, controller: controller, canvas: canvas, page: page)

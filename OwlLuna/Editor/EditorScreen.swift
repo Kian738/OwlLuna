@@ -63,7 +63,7 @@ struct EditorScreen: View {
                 }
             } else if let failure {
                 EmptyShelf(title: String(localized: "This notebook couldn't be opened"), message: failure) {
-                    Button("Back to Library", action: onClose).buttonStyle(.owlLuna(.primary))
+                    Button("Back to Library") { leave() }.buttonStyle(.owlLuna(.primary))
                 }
             } else {
                 ProgressView().controlSize(.large)
@@ -78,6 +78,7 @@ struct EditorScreen: View {
         }
         .onDisappear {
             lock.lock(notebookID)
+            window?.unsaved.remove(notebookID)
             #if DEBUG
             SaveInterruption.editorGone()
             #endif
@@ -88,18 +89,18 @@ struct EditorScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .owlLunaCloseEditor)) { note in
             guard (note.object as? UUID) == notebookID else { return }
-            guard let document else { return onClose() }
+            guard let document else { return leave() }
             document.recorder?.shutdown()
             close()
         }
         .onReceive(NotificationCenter.default.publisher(for: .owlLunaReopenNotebook)) { note in
-            guard (note.object as? UUID) == notebookID, let document, document.isSetAside, !isClosing else { return }
-            let page = document.manifest.library.currentPage
-            reopenAt = document.pages.indices.contains(page) ? document.pages[page].id : nil
-            reopenPlace = placeOfEditor?()
-            reopening = true
-            self.document = nil
-            Task { await open() }
+            guard (note.object as? UUID) == notebookID, !isClosing else { return }
+            reopenIfSetAside()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .owlLunaKeepOpen)) { note in
+            // In a window that has left the screen already, nothing would lock it again.
+            guard (note.object as? UUID) == notebookID, scenePhase != .background else { return }
+            lock.keepOpen(notebookID)
         }
         .notice("Your latest changes aren't saved yet", isPresented: Binding(isPresent: $unsavedReason),
                 message: Text("OwlLuna couldn't write to this device: \(unsavedReason ?? ""). If you close now, it keeps trying in the background, but changes that haven't been saved are lost if the app quits first.")) {
@@ -107,6 +108,7 @@ struct EditorScreen: View {
             Button("Close Anyway", role: .destructive) { closeWhileSaving() }
             Button("Try Again") { close() }
         }
+        .onChange(of: unsavedReason != nil) { _, isOut in if isOut { window?.unsaved.insert(notebookID) } else { window?.unsaved.remove(notebookID) } }
     }
 
     /// The place the editor opens at: the tab's own, or after a sync the one the pages were at, if that page is still there.
@@ -126,7 +128,7 @@ struct EditorScreen: View {
             guard (pane == .secondary ? window.beside?.id : window.selected) == notebookID else { return }
             _ = window.goesToItsWindow(notebookID, page: initialPageID)
             if pane != .secondary { window.closing = .tab }
-            return onClose()
+            return leave()
         }
         BenchProbes.phase("documentOpening")
         do {
@@ -147,6 +149,17 @@ struct EditorScreen: View {
         }
     }
 
+    /// Opens the newer version a sync has put in the document's place.
+    private func reopenIfSetAside() {
+        guard let document, document.isSetAside else { return }
+        let page = document.manifest.library.currentPage
+        reopenAt = document.pages.indices.contains(page) ? document.pages[page].id : nil
+        reopenPlace = placeOfEditor?()
+        reopening = true
+        self.document = nil
+        Task { await open() }
+    }
+
     /// Waits for imports, then saves. The editor only goes away once everything is on disk, or the user
     /// chooses to close while saving keeps failing.
     private func close() {
@@ -155,27 +168,41 @@ struct EditorScreen: View {
         #if DEBUG
         SaveInterruption.closeBegan()
         #endif
+        let registry = DocumentRegistry.shared, turn = registry.turn(of: notebookID)
         Task {
             if let beforeClose, !(await beforeClose()) {
                 isClosing = false
-                return
+                // The editor stays, and a sync may have set its document aside while it was closing.
+                return reopenIfSetAside()
             }
             await document.finishPendingWork()
-            guard await document.flush() else {
+            let saved = await document.flush()
+            // Opened again meanwhile, it is for that editor to close: in another window, or in this one, whose tab then stays.
+            guard registry.turn(of: notebookID) == turn else {
+                if let sceneID, registry.sceneIdentifier(for: notebookID) == sceneID { return isClosing = false }
+                return leave()
+            }
+            guard saved else {
                 isClosing = false
                 if pane != .secondary { window?.isLeaving = false }
                 unsavedReason = document.saveFailureReason ?? String(localized: "the save didn't finish")
                 return
             }
             store.index(document.manifest)
-            DocumentRegistry.shared.unregister(notebookID, document: document)
+            registry.unregister(notebookID, document: document)
             // Clearing out the files of pages gone for good needn't hold up the editor's going.
-            DocumentRegistry.shared.tidy(notebookID) { [store] in
+            registry.tidy(notebookID) { [store] in
                 await document.collectGarbage()
                 store.indexHandwriting(package: document.package, pages: document.pages)
             }
-            onClose()
+            leave(saved: !isCovered(document))
         }
+    }
+
+    /// Hands the pane back, saying whether the notebook was on show and is written to the device.
+    private func leave(saved: Bool = false) {
+        if pane != .secondary { window?.closedSaved = saved }
+        onClose()
     }
 
     /// The window went away with the editor still open: no UI to ask with, so save, and keep retrying if that fails.
@@ -186,29 +213,37 @@ struct EditorScreen: View {
     }
 
     /// Saves and closes a document without an editor to ask with: a tab behind the bar, or a window that went away.
-    /// One that can't be saved is kept, and retried, until it can.
+    /// One that can't be saved is kept, and retried, until it can. One opened again meanwhile is left to its new editor.
     static func putAway(_ document: NotebookDocument, store: LibraryStore, because reason: RecordingStop? = nil) async {
-        // One a sync set aside has nothing to save, and the files are the newer version's now.
-        guard !document.isSetAside else { return }
+        // One a sync set aside, or already closed, has nothing to save, and the files can be a newer document's now.
+        let registry = DocumentRegistry.shared
+        guard !document.isSetAside, registry.document(for: document.id) === document else { return }
         document.recorder?.shutdown(because: reason)
         if reason != nil, let notice = document.notices.last(where: { $0.kind == .recordingStopped }) {
-            DocumentRegistry.shared.noteRecordingStopped(notice.message, in: document.id)
+            registry.noteRecordingStopped(notice.message, in: document.id)
         }
+        let turn = registry.startClosing(document)
         await document.finishPendingWork()
-        if await document.flush() {
+        let saved = await document.flush()
+        guard registry.endClosing(document.id, turn) else { return }
+        guard saved else { return keepUntilSaved(document, store: store) }
+        store.index(document.manifest)
+        await registry.tidy(document.id) {
             await document.collectGarbage()
-            store.index(document.manifest)
             store.indexHandwriting(package: document.package, pages: document.pages)
-            DocumentRegistry.shared.unregister(document.id, document: document)
-        } else {
-            keepUntilSaved(document, store: store)
-        }
+        }.value
+    }
+
+    /// Puts several away side by side: one left waiting for another could be opened again before its turn came.
+    static func putAway(_ documents: [NotebookDocument], store: LibraryStore) async {
+        let closings = documents.map { document in Task { await putAway(document, store: store) } }
+        for closing in closings { await closing.value }
     }
 
     private func closeWhileSaving() {
-        guard let document else { return onClose() }
+        guard let document else { return leave() }
         Self.keepUntilSaved(document, store: store)
-        onClose()
+        leave()
     }
 
     /// Keeps trying to save a document no editor holds, and indexes it once it is saved.

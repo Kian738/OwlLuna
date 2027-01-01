@@ -108,9 +108,10 @@ private struct PanelProbe: UIViewRepresentable {
     }
 }
 
-/// What a card is asked for: whether it is wanted, and what of its control it hangs from.
+/// What a card is asked for: whether it is wanted, after how many notices that have gone, and what of its control it hangs from.
 private struct PanelAsk: Equatable {
     let shown: Bool
+    let gone: Int
     let within: CGRect?
     let least: CGFloat
 }
@@ -125,11 +126,15 @@ struct PanelPresenter<Panel: View>: ViewModifier {
     var notice = false
     /// The part of the view the panel hangs from, in the view's own points; all of it when nil.
     var within: CGRect?
+    /// Off for a panel that comes in with a movement of its own.
+    var fades = true
     @ViewBuilder var panel: () -> Panel
     @State private var spot = PanelSpot()
     @State private var covering = false
     @State private var anchor = CGRect.zero
     @State private var pending: (() -> Void)?
+    /// Counts the notices that have closed: one asked for again while it closed is shown again.
+    @State private var gone = 0
     @State private var lowered = false
     @State private var lowering: Task<Void, Never>?
     @Environment(\.panelClose) private var outer
@@ -142,15 +147,18 @@ struct PanelPresenter<Panel: View>: ViewModifier {
         }
         .background {
             PanelProbe(spot: spot, moved: settle)
-                .fullScreenCover(isPresented: Binding(get: { covering }, set: { if !$0 { covering = false; if !notice { isPresented = false } } }),
+                .fullScreenCover(isPresented: Binding(get: { covering }, set: { if !$0 { dismissed() } }),
                                  onDismiss: finish) {
                     stage
                         .environment(\.panelClose, PanelClose(close: close))
                         .appModels()
+                        // SwiftUI swaps in a card that waited without reporting a dismissal, so the content, with an ID of its own, says it went.
+                        .onDisappear { if pending != nil { finish() } }
+                        .id(ObjectIdentifier(spot))
                         .presentationBackground(.clear)
                 }
                 .transaction { $0.disablesAnimations = true }
-                .onChange(of: PanelAsk(shown: isPresented, within: within, least: least), initial: true) { settle() }
+                .onChange(of: PanelAsk(shown: isPresented, gone: gone, within: within, least: least), initial: true) { settle() }
         }
     }
 
@@ -195,12 +203,31 @@ struct PanelPresenter<Panel: View>: ViewModifier {
 
     @ViewBuilder
     private var stage: some View {
-        if notice { NoticeStage(panel: panel) } else { PanelStage(anchor: anchor, beside: beside || opensBeside, close: close, panel: panel) }
+        if notice { NoticeStage(panel: panel) } else { PanelStage(anchor: anchor, beside: beside || opensBeside, fades: fades, close: close, panel: panel) }
+    }
+
+    /// The system took the card away itself, as it does for Escape.
+    private func dismissed() {
+        if notice {
+            if covering { close(then: nil) }
+        } else {
+            covering = false
+            isPresented = false
+        }
     }
 
     private func close(then action: (() -> Void)?) {
-        pending = action
-        if notice { cover(false) } else { isPresented = false }
+        guard notice else {
+            pending = action
+            return isPresented = false
+        }
+        // By the time it has gone, the notice may be wanted for something else.
+        let asked = $isPresented
+        pending = {
+            action?()
+            asked.wrappedValue = false
+        }
+        cover(false)
     }
 
     private func finish() {
@@ -210,13 +237,14 @@ struct PanelPresenter<Panel: View>: ViewModifier {
         // Under the card the control may never have heard the pointer leave.
         spot.pointerOn = false
         if chained, let outer { outer(then: action) } else { action?() }
-        if notice { isPresented = false }
+        if notice { gone += 1 }
     }
 }
 
 private struct PanelStage<Panel: View>: View {
     let anchor: CGRect
     let beside: Bool
+    let fades: Bool
     let close: (_ then: (() -> Void)?) -> Void
     @ViewBuilder var panel: () -> Panel
     @State private var shown = false
@@ -225,7 +253,7 @@ private struct PanelStage<Panel: View>: View {
     var body: some View {
         GeometryReader { proxy in
             PanelPlacement(anchor: place(in: proxy), beside: beside) {
-                panel().opacity(shown ? 1 : 0)
+                panel().opacity(shown || !fades ? 1 : 0)
             }
         }
         .background {
@@ -250,6 +278,24 @@ private struct PanelStage<Panel: View>: View {
     }
 }
 
+/// Stands behind each notice, so whatever has the keys under it can tell that one is out and leave ⌘Z alone.
+final class NoticeMark: UIView {
+    private static let marks = NSHashTable<NoticeMark>.weakObjects()
+
+    static func isOut(in window: UIWindow?) -> Bool { window != nil && marks.allObjects.contains { $0.window === window } }
+
+    fileprivate struct Placed: UIViewRepresentable {
+        func makeUIView(context: Context) -> NoticeMark {
+            let mark = NoticeMark()
+            mark.isUserInteractionEnabled = false
+            NoticeMark.marks.add(mark)
+            return mark
+        }
+
+        func updateUIView(_ mark: NoticeMark, context: Context) {}
+    }
+}
+
 /// Dims what is behind a notice and holds the notice in the middle of what the keyboard leaves.
 private struct NoticeStage<Panel: View>: View {
     @ViewBuilder var panel: () -> Panel
@@ -260,7 +306,7 @@ private struct NoticeStage<Panel: View>: View {
             .padding(Space.x4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .opacity(shown ? 1 : 0)
-            .background { Color.black.opacity(shown ? 0.35 : 0).ignoresSafeArea() }
+            .background { Color.black.opacity(shown ? 0.35 : 0).background(NoticeMark.Placed()).ignoresSafeArea() }
             .accessibilityElement(children: .contain)
             .onAppear { withAnimation(Motion.quick) { shown = true } }
     }
@@ -312,6 +358,42 @@ extension UIView {
         var responder = next
         while let current = responder, !(current is UIViewController) { responder = current.next }
         return (responder as? UIViewController)?.viewIfLoaded
+    }
+}
+
+// MARK: VoiceOver
+
+/// What a tap on a card's button does, for VoiceOver to do too.
+@MainActor
+private final class CardPress {
+    var action: (() -> Void)?
+}
+
+extension ContainerValues {
+    @Entry fileprivate var cardPress: CardPress?
+}
+
+private struct HandsOutPress: ViewModifier {
+    let press: () -> Void
+    @State private var held = CardPress()
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        held.action = isEnabled ? press : nil
+        return content.containerValue(\.cardPress, held)
+    }
+}
+
+extension View {
+    /// For a style that does more than its button's action, such as closing the card. VoiceOver runs the action alone, past the style.
+    func handsOut(_ press: @escaping () -> Void) -> some View { modifier(HandsOutPress(press: press)) }
+}
+
+extension Subview {
+    /// A card's button, with what its style hands out put on it for VoiceOver.
+    @MainActor @ViewBuilder
+    var pressable: some View {
+        if let press = containerValues.cardPress { accessibilityAction { press.action?() } } else { self }
     }
 }
 

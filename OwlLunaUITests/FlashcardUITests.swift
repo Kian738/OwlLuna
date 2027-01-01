@@ -94,9 +94,8 @@ final class FlashcardUITests: XCTestCase {
         back.tap()
         back.typeText("Turn light into sugar")
         attach(app, "composer")
-        app.buttons["composer.save"].tap()
-        expectation(for: NSPredicate(format: "label BEGINSWITH %@", "5 cards"), evaluatedWith: summary)
-        waitForExpectations(timeout: 10)
+        app.buttons["composer.save"].tapWhenStill()
+        wait(for: summary, until: NSPredicate(format: "label BEGINSWITH %@", "5 cards"), timeout: 10)
         attach(app, "deck-after")
 
         app.buttons["deck.study"].tap()
@@ -111,7 +110,8 @@ final class FlashcardUITests: XCTestCase {
         launch(app, extra: ["-fakeModel"])
         openMore(app, "Study Guide…")
         let point = app.element("guide.point.1")
-        XCTAssertTrue(point.waitForExistence(timeout: 20))
+        // The page's handwriting is read first, and the recogniser can stall for over a minute on a cold simulator.
+        XCTAssertTrue(point.waitForExistence(timeout: 150))
         XCTAssertTrue(app.staticTexts["Mitochondria make ATP, the cell's energy."].exists)
         attach(app, "summary")
 
@@ -125,8 +125,7 @@ final class FlashcardUITests: XCTestCase {
         let save = app.buttons["guide.save"]
         XCTAssertEqual(save.label, "Save 6 as Flashcards")
         save.tap()
-        expectation(for: NSPredicate(format: "label == %@", "Saved to Flashcards"), evaluatedWith: save)
-        waitForExpectations(timeout: 5)
+        wait(for: save, until: NSPredicate(format: "label == %@", "Saved to Flashcards"), timeout: 5)
 
         app.buttons["Summary"].firstMatch.tap()
         app.buttons["guide.add"].tap()

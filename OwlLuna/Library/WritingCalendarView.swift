@@ -283,7 +283,7 @@ struct WritingCalendarView: View {
 
     private func dayLabel(_ date: Date, pages: Int) -> String {
         let name = date.formatted(.dayName)
-        return pages == 0 ? String(localized: "\(name), nothing written") : "\(name), \(pagesText(pages))"
+        return pages == 0 ? String(localized: "\(name), nothing written") : String(localized: "\(name), \(pagesText(pages))")
     }
 
     private func missingNote(total: Int, shown: Int, key: String) -> String? {
@@ -412,7 +412,7 @@ private struct CalendarPageCard: View {
                 .accessibilityHidden(true)
                 .onTapGesture(perform: action)
         }
-        .task(id: "\(entry.page.thumbnailKey)|\(isLocked)|\(night)|\(evenHighlights)") {
+        .task(id: "\(entry.page.thumbnailKey)|\(isLocked)|\(night)|\(evenHighlights)|\(store.indexVersion)") {
             guard !isLocked else { return image = nil }
             let loaded = await PageThumbnailer.thumbnail(package: NotebookPackage(root: store.root, id: notebookID), page: entry.page, night: night,
                                                               even: evenHighlights)

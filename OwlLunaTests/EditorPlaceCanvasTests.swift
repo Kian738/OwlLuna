@@ -6,10 +6,6 @@ import XCTest
 final class EditorPlaceCanvasTests: XCTestCase {
     private let portrait = CGSize(width: 834, height: 1194)
 
-    private func pause(_ seconds: Double) async {
-        try? await Task.sleep(for: .seconds(seconds))
-    }
-
     override func setUp() async throws {
         let saved = UserDefaults.standard.object(forKey: SettingsKey.pageFlow)
         addTeardownBlock { UserDefaults.standard.set(saved, forKey: SettingsKey.pageFlow) }
@@ -120,6 +116,23 @@ final class EditorPlaceCanvasTests: XCTestCase {
         let back = try scrollView(of: second), fresh = try scrollView(of: plain)
         XCTAssertEqual(back.contentOffset.y, fresh.contentOffset.y, accuracy: 0.5, "the page top stays under the bar however tall the view")
         XCTAssertEqual(second.currentPage, 2)
+    }
+
+    func testPagesLeftAsFarUpAsTheyGoComeBackThere() async throws {
+        let document = try await document((0..<5).map { _ in letter() })
+        for (flow, page) in [(PageFlow.continuous, document.pages[0].id), (.single, document.pages[2].id)] {
+            let (_, first, window) = try open(document, flow: flow, at: page)
+            let scroll = try scrollView(of: first)
+            scroll.contentOffset.y = -scroll.contentInset.top
+            let place = try leave(first, window)
+            XCTAssertEqual(place.pageID, page)
+            for size in [portrait, CGSize(width: portrait.height, height: portrait.width)] {
+                let (_, second, other) = try open(document, flow: flow, place: place, size: size)
+                let back = try scrollView(of: second)
+                XCTAssertEqual(back.contentOffset.y, -back.contentInset.top, accuracy: 0.5, "\(flow), \(size.width) points wide")
+                other.isHidden = true
+            }
+        }
     }
 
     func testAPlaceComesBackInAViewOfAnotherSize() async throws {

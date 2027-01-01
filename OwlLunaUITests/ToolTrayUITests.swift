@@ -20,7 +20,7 @@ final class ToolTrayUITests: XCTestCase {
     }
 
     private func waitUntilSelected(_ element: XCUIElement) {
-        wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: element)], timeout: 5)
+        wait(for: element, until: NSPredicate(format: "isSelected == true"), timeout: 5)
     }
 
     /// The tray and what opens from it, at night and at an accessibility text size.
@@ -47,8 +47,8 @@ final class ToolTrayUITests: XCTestCase {
             let black = app.buttons["editor.tools.1"], eraser = app.buttons["editor.tools.eraser"]
             XCTAssertTrue(black.waitForExistence(timeout: 20))
             let canvas = app.element("page.canvas.1"), tray = app.element("editor.tools.tray"), large = mode.size != nil
-            func close(_ element: XCUIElement) {
-                canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.1)).tap()
+            func close(_ element: XCUIElement, at x: CGFloat = 0.9) {
+                canvas.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.1)).tap()
                 XCTAssertTrue(element.waitForNonExistence(timeout: 5))
             }
             // An element's own swipe finds no visible frame in a popover on a screen on its side; the window's points do.
@@ -60,6 +60,15 @@ final class ToolTrayUITests: XCTestCase {
                 let x = frame.midX / window.frame.width
                 window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y / window.frame.height))
                     .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.04)))
+            }
+            // At the largest size the tags run on past the foot of the card, under the places the tray can stand.
+            func reachLastTag(_ last: XCUIElement) -> Bool {
+                for _ in 0..<3 where !last.isHittable {
+                    guard let tag = ["sticker", "picture"].map({ app.buttons["editor.tools.shortcut.\($0)"] }).first(where: \.isHittable) else { break }
+                    scrollUp(from: tag)
+                    sleep(1)
+                }
+                return last.isHittable
             }
             // Options that don't fit scroll; they are dragged from the roll, then from the switch, never from a bar.
             func reachEnd(of last: XCUIElement) -> Bool {
@@ -104,9 +113,10 @@ final class ToolTrayUITests: XCTestCase {
             app.buttons["editor.tools.customise"].tap()
             let zoom = app.buttons["editor.tools.shortcut.zoomWindow"]
             XCTAssertTrue(zoom.waitForExistence(timeout: 5))
-            XCTAssertTrue(zoom.isHittable, "every tag fits on the screen")
+            if mode.name != "largest" { XCTAssertTrue(zoom.isHittable, "every tag fits on the screen") }
             attach(app, "\(mode.name)-shortcut-tags")
             try audit(app, mode.checks, screen: "\(mode.name) shortcut tags", popover: true, largeText: large)
+            XCTAssertTrue(reachLastTag(zoom), "the last tag is reached")
             close(zoom)
 
             canvas.twoFingerTap()
@@ -135,10 +145,9 @@ final class ToolTrayUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["editor.tools.shortcut.picture"].waitForExistence(timeout: 5))
                 sleep(2)
                 try audit(app, mode.checks, screen: "largest shortcut tags on its side", popover: true, largeText: true)
-                if !zoom.isHittable { scrollUp(from: app.buttons["editor.tools.shortcut.sticker"]) }
-                sleep(2)
-                XCTAssertTrue(zoom.isHittable, "the last tag is reached on a screen on its side")
-                close(zoom)
+                XCTAssertTrue(reachLastTag(zoom), "the last tag is reached on a screen on its side")
+                // On a 13-inch screen the card lies over the usual place.
+                close(zoom, at: 0.05)
             }
             app.terminate()
         }
@@ -179,7 +188,7 @@ final class ToolTrayUITests: XCTestCase {
         try audit(app, screen: "pen options with opacity", popover: true)
         // Another colour is as faint as the last, and is still told as the chosen one.
         app.buttons["Blue"].tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == 'Pen, Blue'"), evaluatedWith: black)], timeout: 5)
+        wait(for: black, until: NSPredicate(format: "label == 'Pen, Blue'"), timeout: 5)
         XCTAssertEqual(opacity.value as? String, faint)
         XCTAssertTrue(app.buttons["Blue"].isSelected)
         close(opacity)
@@ -380,7 +389,7 @@ final class ToolTrayUITests: XCTestCase {
         XCTAssertEqual(eraser.value as? String, "Whole Strokes")
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
             .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)), withVelocity: 400, thenHoldForDuration: 0.05)
-        wait(for: [expectation(for: NSPredicate(format: "value == 'Empty'"), evaluatedWith: canvas)], timeout: 5)
+        wait(for: canvas, until: NSPredicate(format: "value == 'Empty'"), timeout: 5)
 
         // Tapped again, the eraser opens: it can take part of a stroke, as wide as it is set.
         eraser.tap()
@@ -413,16 +422,16 @@ final class ToolTrayUITests: XCTestCase {
         XCTAssertTrue(green.waitForExistence(timeout: 5), "the pen's options")
         XCTAssertTrue(app.buttons["Blue"].isSelected)
         green.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == 'Pen, Green'"), evaluatedWith: cobalt)], timeout: 5)
+        wait(for: cobalt, until: NSPredicate(format: "label == 'Pen, Green'"), timeout: 5)
         // Its kind is chosen from the tools standing in the roll.
         let pencil = app.buttons["Pencil"], plain = app.buttons["Pen"]
         XCTAssertTrue(plain.isSelected)
         pencil.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == 'Pencil, Green'"), evaluatedWith: cobalt)], timeout: 5)
+        wait(for: cobalt, until: NSPredicate(format: "label == 'Pencil, Green'"), timeout: 5)
         XCTAssertTrue(pencil.isSelected)
         attach(app, "pen-kind")
         plain.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == 'Pen, Green'"), evaluatedWith: cobalt)], timeout: 5)
+        wait(for: cobalt, until: NSPredicate(format: "label == 'Pen, Green'"), timeout: 5)
         let width = app.sliders["editor.tools.pen.width"]
         let thin = width.value as? String
         width.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
@@ -444,10 +453,10 @@ final class ToolTrayUITests: XCTestCase {
         // From its options it is moved along the tray, and taken off it.
         XCTAssertFalse(app.buttons["editor.tools.pen.right"].isEnabled, "the last pen has nowhere to go on the right")
         app.buttons["editor.tools.pen.left"].tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == 'Pen, Grey'"), evaluatedWith: highlighter)], timeout: 5)
+        wait(for: highlighter, until: NSPredicate(format: "label == 'Pen, Grey'"), timeout: 5)
         attach(app, "pen-moved")
         app.buttons["editor.tools.pen.right"].tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == 'Pen, Grey'"), evaluatedWith: fifth)], timeout: 5)
+        wait(for: fifth, until: NSPredicate(format: "label == 'Pen, Grey'"), timeout: 5)
         remove.tap()
         XCTAssertTrue(fifth.waitForNonExistence(timeout: 5))
         waitUntilSelected(highlighter)

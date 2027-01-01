@@ -16,9 +16,11 @@ extension View {
         notice(Text(title), isPresented: isPresented, message: message, actions: actions)
     }
 
-    /// A notice with only OK, shown while `message` holds something to say.
-    func notice(_ title: LocalizedStringKey, message: Binding<String?>) -> some View {
-        notice(title, isPresented: Binding(isPresent: message), message: Text(message.wrappedValue ?? "")) {
+    /// A notice with only OK, for each message in its turn. It clears only the one it told: another can come as it closes.
+    func notice(_ title: LocalizedStringKey, message messages: Binding<String?>...) -> some View {
+        let shown = messages.first { $0.wrappedValue != nil }, said = shown?.wrappedValue
+        return notice(title, isPresented: Binding(get: { messages.contains { $0.wrappedValue != nil } },
+                                                  set: { if !$0, shown?.wrappedValue == said { shown?.wrappedValue = nil } }), message: Text(said ?? "")) {
             Button("OK", role: .cancel) {}
         }
     }
@@ -113,8 +115,8 @@ private struct NoticeCard<Fields: View, Actions: View>: View {
                     }
                 }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Space.x2) { actions }
-                    VStack(alignment: .trailing, spacing: 0) { actions }
+                    HStack(spacing: Space.x2) { buttons }
+                    VStack(alignment: .trailing, spacing: 0) { buttons }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.top, Space.x3)
@@ -135,6 +137,8 @@ private struct NoticeCard<Fields: View, Actions: View>: View {
         .onPreferenceChange(NoticeDestroys.self) { destroys = $0 }
         .accessibilityAction(.escape) { keys.cancel?() }
     }
+
+    private var buttons: some View { ForEach(subviews: actions) { $0.pressable } }
 }
 
 /// Puts the caret in a notice's first field as it opens, as an alert does.
@@ -187,6 +191,7 @@ private struct NoticeButtonStyle: PrimitiveButtonStyle {
             }
             .keyboardShortcut(role == .cancel ? .cancelAction : role == nil ? .defaultAction : nil)
             .preference(key: NoticeDestroys.self, value: role == .destructive)
+            .handsOut(press)
         }
 
         private func note(_ press: @escaping () -> Void, for role: ButtonRole?) {

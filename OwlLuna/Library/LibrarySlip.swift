@@ -1,6 +1,11 @@
 import SwiftUI
 import SwiftData
 
+extension EnvironmentValues {
+    /// What ⌘Z undoes in the library. In the window's own undo the system would find it from inside a notebook too.
+    @Entry var libraryUndo: UndoManager?
+}
+
 /// The window's library changes: each one is undoable (the slip, ⌘Z), and permanent deletes wait for a confirmation.
 @MainActor
 @Observable
@@ -114,6 +119,22 @@ final class LibraryChangeCenter {
                         store.move(group, to: Self.folder(id, in: store))
                     }
                 })
+    }
+
+    /// Undo puts the folder back where it stood, or at the top level if what it was inside has since been deleted. One that
+    /// only changes places with the folders beside it says nothing.
+    func moveFolder(_ folder: FolderRecord, to place: FolderTree.Place, in store: LibraryStore, undoManager: UndoManager?) {
+        let tree = store.folderTree(), id = folder.id, previous = tree.place(of: id)
+        let move: @MainActor (LibraryStore, FolderTree.Place) -> Void = { store, place in
+            guard let folder = Self.folder(id, in: store) else { return }
+            store.moveFolder(folder, into: Self.folder(place.parent, in: store), before: place.next)
+        }
+        guard place.parent != previous.parent else { return move(store, place) }
+        guard tree.canMove(id, into: place.parent) else { return }
+        let text = place.parent.map { String(localized: "Moved “\(folder.name)” to \(tree.name(of: $0))") }
+            ?? String(localized: "Moved “\(folder.name)” to the top level")
+        perform(text, symbol: "folder", undoManager: undoManager, action: String(localized: "Move"), apply: { move(store, place) },
+                undo: { [weak store] in if let store { move(store, previous) } }, redo: { [weak store] in if let store { move(store, place) } })
     }
 
     /// Undo puts the folder back where it was, holding the notebooks and folders it held.

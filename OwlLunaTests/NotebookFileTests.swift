@@ -320,7 +320,7 @@ final class NotebookFileTests: XCTestCase {
         let desk = IncomingPDFDesk()
         desk.bringIn([one], shelf: nil, store: fresh)
         desk.bringIn([two], shelf: nil, store: fresh)
-        for _ in 0..<400 where desk.added == nil { try await Task.sleep(for: .milliseconds(50)) }
+        await waitUntil { desk.added != nil }
         XCTAssertEqual(desk.added?.message, "Added 2 notebooks.")
         XCTAssertNil(desk.added?.notebook, "with two there is no one notebook to open")
         XCTAssertEqual(desk.added?.stays, false)
@@ -417,7 +417,7 @@ final class NotebookFileTests: XCTestCase {
         XCTAssertEqual(job.notebookCount, 1)
         XCTAssertEqual(job.skipped, 1)
         XCTAssertTrue(job.isSeveral)
-        for _ in 0..<200 where job.state == .running { try await Task.sleep(for: .milliseconds(50)) }
+        await waitUntil { job.state != .running }
         guard case .finished(let files) = job.state else { return XCTFail("\(job.state)") }
         XCTAssertEqual(files.map(\.lastPathComponent), ["Mechanics.owllunanotebook"])
         let fresh = try makeStore()
@@ -432,7 +432,7 @@ final class NotebookFileTests: XCTestCase {
         lock.authenticator = ScriptedAuthenticator(passes: nil)
         let unlocked = await ExportJob.notebookFile(of: records, store: store)
         XCTAssertEqual(unlocked.notebookCount, 2)
-        for _ in 0..<200 where unlocked.state == .running { try await Task.sleep(for: .milliseconds(50)) }
+        await waitUntil { unlocked.state != .running }
         guard case .finished(let both) = unlocked.state else { return XCTFail("\(unlocked.state)") }
         XCTAssertEqual(both.map(\.lastPathComponent), ["2 Notebooks.owllunanotebook"])
         unlocked.close()
@@ -477,7 +477,7 @@ final class NotebookFileTests: XCTestCase {
             "Import Notebooks…",
             "\(1) of \(3) files imported",
         ]
-        for code in ["de", "es", "fr"] {
+        for code in ["de", "es", "fr", "zh-Hans", "zh-Hant"] {
             let bundle = try XCTUnwrap(Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)))
             for message in messages {
                 let english = String(localized: message, bundle: .main, locale: Locale(identifier: "en"))
@@ -489,5 +489,17 @@ final class NotebookFileTests: XCTestCase {
         summary.copies = 1
         XCTAssertEqual(summary.importMessage(title: "Physik"), "Added 1 notebook. 1 notebook differs from the one in your library, so it came in as a copy.")
         XCTAssertEqual(LibraryBackup.Summary().importMessage(), "The file had no notebooks in it.")
+    }
+
+    func testPhrasesAndSentencesAreJoinedAsTheLanguageDoes() throws {
+        XCTAssertEqual(["3 notebooks sent", "2 notebooks received", "1 deletion held back"].commaJoined, "3 notebooks sent, 2 notebooks received, 1 deletion held back")
+        XCTAssertEqual(["Added 1 notebook.", "1 notebook was already here."].asSentences, "Added 1 notebook. 1 notebook was already here.")
+        XCTAssertEqual([String]().commaJoined, "")
+        XCTAssertEqual(["One."].asSentences, "One.")
+        for code in ["zh-Hans", "zh-Hant"] {
+            let bundle = try XCTUnwrap(Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)), code)
+            XCTAssertEqual(String(localized: "\("已发送") \("已接收")", bundle: bundle), "已发送已接收", "\(code): nothing between two sentences")
+            XCTAssertEqual(String(localized: "\("窄横线"), \("象牙白")", bundle: bundle), "窄横线，象牙白", "\(code): its own comma")
+        }
     }
 }

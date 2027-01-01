@@ -397,6 +397,8 @@ struct OwlLunaSettingsView: View {
             SettingsLinkRow(title: "Support", systemImage: "lifepreserver",
                             destination: website.appending(path: "support", directoryHint: .isDirectory))
                 .accessibilityIdentifier("settings.about.support")
+            SettingsLinkRow(title: "Rate on the App Store", systemImage: "star", destination: RatingAsk.writeReviewURL)
+                .accessibilityIdentifier("settings.about.rate")
             SettingsLinkRow(title: "Source Code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right", destination: repository)
             SettingsLinkRow(title: "Report a Problem or Request a Feature", systemImage: "exclamationmark.bubble",
                             destination: repository.appendingPathComponent("issues"))
@@ -611,7 +613,7 @@ struct SyncFailureRow: View {
         HStack(spacing: Space.x3) {
             Image(systemName: "exclamationmark.triangle").rowTile(tint: .tomato)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(title ?? String(localized: "A notebook from iCloud")) didn't sync")
+                title.map { Text("\($0) didn't sync") } ?? Text("A notebook from iCloud didn't sync")
                 Text(failure.reason.message).font(.subheadline).foregroundStyle(Color.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)

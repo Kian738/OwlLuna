@@ -2,42 +2,72 @@ import SwiftUI
 
 /// Shown under the whiteboard's bar until it is put away once: what a whiteboard is, in two lines.
 struct WhiteboardTip: View {
+    /// With little room the buttons stand one above the other where a row would cut their words short, and what it says scrolls over them.
+    var isTight = false
+    static let width: CGFloat = 420
     let showGuide: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
-            HStack(alignment: .top, spacing: Space.x3) {
-                Image(systemName: "scribble.variable")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.x1) {
-                    Text("This page has no edges.")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.ink)
-                    Text("Write in any direction. Drag with two fingers to move, and pinch to zoom.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.textSecondary)
+            if isTight {
+                // As wide as the buttons need, which tells the editor where it fits.
+                ViewThatFits(in: .vertical) {
+                    words
+                    ScrollView { words }
+                }
+                .frame(idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                ViewThatFits(in: .horizontal) {
+                    row
+                    VStack(alignment: .trailing, spacing: 0) { buttons }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-            }
-            HStack(spacing: Space.x2) {
-                Spacer(minLength: 0)
-                Button("What the Buttons Do", action: showGuide)
-                    .buttonStyle(.owlLuna(.secondary, compact: true))
-                    .accessibilityIdentifier("editor.board.tip.guide")
-                Button("Got It", action: dismiss)
-                    .buttonStyle(.owlLuna(.primary, compact: true))
-                    .accessibilityIdentifier("editor.board.tip.done")
+            } else {
+                words
+                row
             }
         }
         .padding(Space.x4)
-        .frame(maxWidth: 420, alignment: .leading)
+        .frame(maxWidth: Self.width, alignment: .leading)
         .board(in: RoundedRectangle.bar)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("editor.board.tip")
+    }
+
+    private var words: some View {
+        HStack(alignment: .top, spacing: Space.x3) {
+            Image(systemName: "scribble.variable")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.x1) {
+                Text("This page has no edges.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.ink)
+                Text("Write in any direction. Drag with two fingers to move, and pinch to zoom.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: Space.x2) {
+            Spacer(minLength: 0)
+            buttons
+        }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button("What the Buttons Do", action: showGuide)
+            .buttonStyle(.owlLuna(.secondary, compact: true))
+            .accessibilityIdentifier("editor.board.tip.guide")
+        Button("Got It", action: dismiss)
+            .buttonStyle(.owlLuna(.primary, compact: true))
+            .accessibilityIdentifier("editor.board.tip.done")
     }
 }
 
@@ -45,9 +75,9 @@ struct WhiteboardTip: View {
 struct WhiteboardGuide: View {
     /// Where the editor keeps its controls, so the guide names each one where it is.
     enum Layout: Equatable {
-        /// The bar across the top with a button of its own for the whiteboard, and the tray of tools at the foot.
+        /// The bar across the top with a button of its own for the whiteboard, and the tray of tools.
         case bar
-        /// A pane too narrow for that button: the whiteboard's rows are in More, and the tray is at the foot.
+        /// A pane too narrow for that button: the whiteboard's rows are in More.
         case narrow
         /// The column down the side of an iPhone Duo folded or opened sideways, with no tray.
         case rail
@@ -85,13 +115,13 @@ struct WhiteboardGuide: View {
             [Part(String(localized: "Moving Around"), moving),
              Part(String(localized: "The Whiteboard Button"), board),
              Part(String(localized: "At the Top"), top),
-             Part(String(localized: "At the Bottom"), tray)]
+             Part(String(localized: "Pen Tray"), tray)]
         case .narrow:
             [Part(String(localized: "Moving Around"), moving),
              Part(String(localized: "At the Top"), narrowTop),
              Part(String(localized: "In More, Under Whiteboard"), boardRows),
              Part(String(localized: "Also in More"), narrowMore),
-             Part(String(localized: "At the Bottom"), tray)]
+             Part(String(localized: "Pen Tray"), tray)]
         case .rail, .band:
             [Part(String(localized: "Moving Around"), moving),
              Part(layout == .rail ? String(localized: "In the Column") : String(localized: "Across the Top"), stripControls),
@@ -106,7 +136,7 @@ struct WhiteboardGuide: View {
         [Entry(symbol: "hand.draw", title: String(localized: "Move"),
                detail: String(localized: "Drag with two fingers. If only Apple Pencil draws, one finger moves the whiteboard too.")),
          Entry(symbol: "plus.magnifyingglass", title: String(localized: "Zoom"),
-               detail: String(localized: "Pinch to step back and see more, or to come closer and write small."))]
+               detail: String(localized: "Pinch to step back and see more, or to come closer and write small. The percentage beside the title, or in More under View, sets it exactly, and the lock keeps it there."))]
     }
 
     private static var board: [Entry] {
@@ -125,7 +155,7 @@ struct WhiteboardGuide: View {
     private static var top: [Entry] {
         [library, backToPages, undoRedo, add, recordAudio, recordings,
          Entry(symbol: "pencil.tip.crop.circle", title: String(localized: "Tools"),
-               detail: String(localized: "Shows or hides the tray of tools at the bottom.")),
+               detail: String(localized: "Shows or hides the tray of tools.")),
          Entry(symbol: "ellipsis.circle", title: String(localized: "More"),
                detail: String(localized: "Change the paper, find words, make flashcards, present, and choose what draws.")),
          bookmark, pageNumber]
@@ -136,7 +166,7 @@ struct WhiteboardGuide: View {
     private static var narrowMore: [Entry] {
         [recordAudio, recordings,
          Entry(symbol: "pencil.tip.crop.circle", title: String(localized: "Tools"),
-               detail: String(localized: "Shows or hides the tray of tools at the bottom.")),
+               detail: String(localized: "Shows or hides the tray of tools.")),
          export]
     }
 
@@ -200,7 +230,7 @@ struct WhiteboardGuide: View {
 
     private static var undoRedo: Entry {
         Entry(symbol: "arrow.uturn.backward", title: String(localized: "Undo and Redo"),
-              detail: String(localized: "Takes back the last thing you did, or does it again."))
+              detail: String(localized: "Takes back the last thing you did, or does it again. Hold either and drag left to go back through many steps, or right to go forward."))
     }
 
     private static var add: Entry {

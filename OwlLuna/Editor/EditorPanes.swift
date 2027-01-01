@@ -13,6 +13,11 @@ struct EditorPanes: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var size = CGSize.zero
+    /// From the window's top edge down to its foot or a keyboard.
+    @State private var depth: CGFloat = 0
+    @State private var tabsHeight: CGFloat = 0
+    /// Whether the window is taller than it is wide, whatever a keyboard and the bars take of it.
+    @State private var isTall = false
     @State private var dragOrigin: CGFloat?
     @State private var leaving: OpenNotebook?
 
@@ -24,8 +29,11 @@ struct EditorPanes: View {
         #if DEBUG
         if LaunchOptions.arguments.contains("-splitSideBySide") { return false }
         #endif
-        return size.height > size.width
+        return isTall
     }
+
+    /// What two notebooks share when one is above the other: the window's height but for the tabs.
+    private var sharedHeight: CGFloat { depth - (window.tabs.count > 1 ? tabsHeight : 0) }
 
     /// The tab on show; a notebook on its own is the one the library opened. On the way out it is still the notebook that was on show.
     private var current: OpenNotebook { leaving ?? window.tabs.first { $0.id == window.selected } ?? primary }
@@ -42,12 +50,17 @@ struct EditorPanes: View {
                 TabStrip(select: selectTab, close: closeTab, closeOthers: closeOtherTabs, openBeside: hasRoomBeside ? { openBeside($0) } : nil)
                     .disabled(window.isLeaving)
                     .makesRoomForTrafficLights()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabsHeight = $0 }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             panes
         }
         .animation(Motion.adaptive(Motion.standard, reduceMotion: reduceMotion), value: showsTabs)
-        .background(Color.desk.ignoresSafeArea())
+        .background {
+            Color.desk.onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isTall = $0 }.ignoresSafeArea()
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { depth = $0 }.ignoresSafeArea(.container, edges: .top)
+        }
+        .background { closeKey }
         .sheet(isPresented: $window.pickingTab) {
             BesidePicker(current: current.id, title: "Open in a Tab", exclude: Set(window.tabs.map(\.id) + (window.beside.map { [$0.id] } ?? [])),
                          emptyMessage: "Every other notebook is already open.") { id in
@@ -70,15 +83,17 @@ struct EditorPanes: View {
     }
 
     private var panes: some View {
-        let split = window.beside != nil && size != .zero
-        let length = ((stacked ? size.height : size.width) - Self.dividerWidth) * window.split
+        let split = window.beside != nil && size != .zero && depth > 0
+        let length = (size.width - Self.dividerWidth) * window.split
+        // Measured from the foot, so the divider and the pages hold still as the bars and tabs at the top come and go.
+        let lower = max((sharedHeight - Self.dividerWidth) * (1 - window.split), 0)
         let current = current
         return (stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
             EditorScreen(notebookID: current.id, initialPageID: current.pageID, initialPlace: window.place(for: current), sceneID: sceneID, beforeClose: beforeClose) { closed(current.id) }
                 .id(current.id)
                 .environment(\.editorPane, window.beside == nil ? .single : .primary)
                 .environment(\.editorPaneWidth, size == .zero ? nil : split && !stacked ? length : size.width)
-                .frame(width: split && !stacked ? length : nil, height: split && stacked ? length : nil)
+                .frame(width: split && !stacked ? length : nil)
             if let beside = window.beside {
                 divider
                 EditorScreen(notebookID: beside.id, initialPageID: beside.pageID, sceneID: sceneID) {
@@ -88,9 +103,35 @@ struct EditorPanes: View {
                 .id(beside.id)
                 .environment(\.editorPane, .secondary)
                 .environment(\.editorPaneWidth, size == .zero ? nil : split && !stacked ? size.width - Self.dividerWidth - length : size.width)
+                .frame(height: split && stacked ? lower : nil)
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+    }
+
+    // MARK: ⌘W
+
+    /// The notebook being worked in: the one beside, while it is, or else the tab on show.
+    private var active: UUID { window.beside.map(\.id).flatMap { window.isActive($0) ? $0 : nil } ?? current.id }
+    private var closesTab: Bool { window.tabs.count > 1 && active == current.id }
+
+    /// One button, always there: with none for ⌘W iPadOS closes the window, and SwiftUI can lose a key that goes from one button to another.
+    private var closeKey: some View {
+        Button(closesTab ? "Close Tab" : "Close", action: closeActive)
+            .keyboardShortcut("w", modifiers: .command)
+            .hidden()
+            .accessibilityHidden(true)
+    }
+
+    /// The first pane goes back to the library once no other tab is left.
+    private func closeActive() {
+        let id = active
+        // Nothing closes behind a sheet that isn't its own, nor a tab under the list that opens another.
+        guard !window.isBehindSheet(id), !(closesTab && window.pickingTab) else { return }
+        if window.linkReturn?.destination == id { window.linkReturn = nil }
+        if closesTab { return closeTab(id) }
+        if id == current.id { window.closing = .library }
+        NotificationCenter.default.post(name: .owlLunaCloseEditor, object: id)
     }
 
     // MARK: Tabs
@@ -146,10 +187,9 @@ struct EditorPanes: View {
             return false
         }
         let shown = current.id
-        for document in window.documents.values where document.id != shown {
-            await EditorScreen.putAway(document, store: store)
-            window.release(document.id)
-        }
+        let others = window.documents.values.filter { $0.id != shown }
+        for document in others { window.release(document.id) }
+        await EditorScreen.putAway(others, store: store)
         return true
     }
 
@@ -161,7 +201,7 @@ struct EditorPanes: View {
         window.letGoOfTabsOpenElsewhere()
         if closing == .tab, window.tabs.count > 1 { return window.removeTab(id) }
         // A notebook still beside was never asked to close: the editor is leaving some other way than Back to Library.
-        if let beside = window.beside, let document = DocumentRegistry.shared.document(for: beside.id) { putAway([document]) }
+        if let beside = window.beside, !window.isOpenElsewhere(beside.id), let document = DocumentRegistry.shared.document(for: beside.id) { putAway([document]) }
         putAway(park())
         onClose()
     }
@@ -183,7 +223,7 @@ struct EditorPanes: View {
                 .onChanged { value in
                     let start = dragOrigin ?? window.split
                     dragOrigin = start
-                    let total = max(stacked ? size.height : size.width, 1)
+                    let total = max(stacked ? sharedHeight : size.width, 1)
                     window.split = min(max(start + (stacked ? value.translation.height : value.translation.width) / total, 0.3), 0.7)
                 }
                 .onEnded { _ in dragOrigin = nil })

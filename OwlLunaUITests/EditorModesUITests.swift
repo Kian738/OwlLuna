@@ -88,7 +88,7 @@ final class EditorModesUITests: XCTestCase {
         attach(app, "one-page-at-a-time")
         let before = strokeCount(first)
         drag(on: first, y: 0.3)
-        XCTAssertEqual(strokeCount(first), before + 1, "writing carries on one page at a time")
+        XCTAssertEqual(strokeCount(first, reaching: before + 1), before + 1, "writing carries on one page at a time")
 
         // With fingers drawing a one-finger swipe would draw, so from here only the Pencil draws and a finger turns.
         app.buttons["More"].firstMatch.tap()
@@ -96,12 +96,17 @@ final class EditorModesUITests: XCTestCase {
         let pencilOnly = app.buttons["Apple Pencil Only"]
         XCTAssertTrue(pencilOnly.waitForExistence(timeout: 5))
         pencilOnly.tap()
-        first.swipeLeft()
+        // Held at the end: on a slow machine a quick swipe is over before the page has moved far enough, and it springs back.
+        func swipe(_ page: XCUIElement, from start: Double, to end: Double) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5)), withVelocity: 600, thenHoldForDuration: 0.4)
+        }
+        swipe(first, from: 0.8, to: 0.3)
         XCTAssertTrue(second.waitForExistence(timeout: 5), "a swipe turns to the next page")
         XCTAssertTrue(first.waitForNonExistence(timeout: 5))
         XCTAssertEqual(ribbon.label, "Page 2 of 3")
 
-        second.swipeRight()
+        swipe(second, from: 0.3, to: 0.8)
         XCTAssertTrue(first.waitForExistence(timeout: 5), "a swipe back turns to the page before")
         XCTAssertEqual(ribbon.label, "Page 1 of 3")
 
@@ -238,7 +243,7 @@ final class EditorModesUITests: XCTestCase {
 
         openLastPage(["-topTapScrolls", "YES"])
         tapOverTheTitle()
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "Page 1 of 3"), evaluatedWith: ribbon)], timeout: 10)
+        wait(for: ribbon, until: NSPredicate(format: "label == %@", "Page 1 of 3"), timeout: 10)
     }
 
     func testABookmarkedPageIsListedUnderBookmarks() throws {
@@ -299,7 +304,7 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertEqual(part.value as? String, "Current", "folded, the part carries the mark for the chapter in it")
         attach(app, "navigator-contents-folded")
         chapter.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "Page 61 of 300"), evaluatedWith: ribbon)], timeout: 10)
+        wait(for: ribbon, until: NSPredicate(format: "label == %@", "Page 61 of 300"), timeout: 10)
 
         ribbon.tap()
         XCTAssertTrue(contents.waitForExistence(timeout: 10))
@@ -380,7 +385,7 @@ final class EditorModesUITests: XCTestCase {
 
         XCUIDevice.shared.system.open(URL(string: "owlluna://today")!)
         let journal = NSPredicate(format: "label BEGINSWITH %@", "Journal")
-        wait(for: [expectation(for: journal, evaluatedWith: title)], timeout: 30)
+        wait(for: title, until: journal, timeout: 30)
         XCTAssertEqual(app.buttons.matching(identifier: "editor.title").count, 1, "the note's editor has closed, not moved beside the journal")
         XCTAssertFalse(app.buttons["tabs.add"].exists, "nor behind a tab")
         let ribbon = app.buttons["editor.ribbon"]
@@ -391,11 +396,10 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertTrue(goTo.waitForExistence(timeout: 10))
         goTo.tap()
         goTo.typeText("1")
-        app.buttons["navigator.go"].firstMatch.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "Page 1 of 4"), evaluatedWith: ribbon)], timeout: 10)
+        app.buttons["navigator.go"].firstMatch.tapWhenStill()
+        wait(for: ribbon, until: NSPredicate(format: "label == %@", "Page 1 of 4"), timeout: 10)
         XCUIDevice.shared.system.open(URL(string: "owlluna://today")!)
-        let today = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Page 4 of 4"), object: ribbon)
-        XCTAssertEqual(XCTWaiter.wait(for: [today], timeout: 10), .completed, "asking again turns back to today's page and adds nothing: \(ribbon.label)")
+        wait(for: ribbon, until: NSPredicate(format: "label == %@", "Page 4 of 4"), timeout: 10, "asking again turns back to today's page and adds nothing")
 
         app.buttons["editor.back"].tap()
         let note = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "notebook.Note ")).firstMatch
@@ -403,8 +407,7 @@ final class EditorModesUITests: XCTestCase {
         note.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 20))
         XCTAssertTrue(title.label.hasPrefix("Note "), title.label)
-        let written = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "1 "), object: canvas)
-        XCTAssertEqual(XCTWaiter.wait(for: [written], timeout: 20), .completed, "the note was saved with what was written in it")
+        wait(for: canvas, until: NSPredicate(format: "value BEGINSWITH %@", "1 "), timeout: 20, "the note was saved with what was written in it")
     }
 
     func testAPictureFromPhotosLandsOnThePage() throws {
@@ -417,17 +420,19 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["page.canvas.1"].waitForExistence(timeout: 20))
         app.buttons["Add"].firstMatch.tap()
         app.buttons["Picture on This Page…"].firstMatch.tap()
-        // The pens in the tool tray are images in a scroll view too: the photo picker's are the ones called photos.
-        let photo = app.scrollViews.images.matching(NSPredicate(format: "label CONTAINS[c] %@", "photo")).firstMatch
-        try XCTSkipUnless(photo.waitForExistence(timeout: 15), "this simulator's photo library is empty")
+        let photo = try app.firstPhotoInPicker()
         photo.tap()
         let picture = app.images["Picture"]
         if !picture.waitForExistence(timeout: 20), photo.exists { photo.tap() }
         XCTAssertTrue(picture.waitForExistence(timeout: 30), "the photo is placed on the current page")
-        XCTAssertTrue(app.buttons["editor.arrange.done"].waitForExistence(timeout: 5), "selected, ready to move")
-        XCTAssertEqual(app.buttons["editor.ribbon"].label, "Page 1 of 3", "and no page was added")
+        let done = app.buttons["editor.arrange.done"], ribbon = app.buttons["editor.ribbon"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "selected, ready to move")
         sleep(1)
         attach(app, "picture-on-page")
+        // On an iPhone the page's number makes way for the bar until then.
+        done.tap()
+        XCTAssertTrue(ribbon.waitForExistence(timeout: 5))
+        XCTAssertEqual(ribbon.label, "Page 1 of 3", "and no page was added")
     }
 
     private func openNotebook(_ app: XCUIApplication, input: String) -> XCUIElement {
@@ -499,7 +504,10 @@ final class EditorModesUITests: XCTestCase {
         app.buttons["Link…"].firstMatch.tap()
         let target = app.buttons["link.page.3"]
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["link.page.1"].isEnabled, "a page can't link to itself")
+        let own = app.buttons["link.page.1"]
+        XCTAssertFalse(own.isEnabled, "a page can't link to itself")
+        own.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        XCTAssertFalse(app.buttons["editor.arrange.done"].waitForExistence(timeout: 2), "and a tap at its edge doesn't link to the page beside it")
         attach(app, "link-picker")
         target.tap()
         let link = app.links["Link to Page 3"]
@@ -512,12 +520,12 @@ final class EditorModesUITests: XCTestCase {
 
         link.tap()
         let label = NSPredicate(format: "label == %@", "Page 3 of 3")
-        wait(for: [expectation(for: label, evaluatedWith: ribbon)], timeout: 10)
+        wait(for: ribbon, until: label, timeout: 10)
         let back = app.buttons["editor.link.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 5), "the way back is offered")
         attach(app, "link-followed")
         back.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "Page 1 of 3"), evaluatedWith: ribbon)], timeout: 10)
+        wait(for: ribbon, until: NSPredicate(format: "label == %@", "Page 1 of 3"), timeout: 10)
         XCTAssertTrue(back.waitForNonExistence(timeout: 5))
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         sleep(1)
@@ -541,7 +549,7 @@ final class EditorModesUITests: XCTestCase {
         address.tap()
         address.typeText("www.swift.org/documentation")
         attach(app, "link-web")
-        app.buttons["link.web.add"].tap()
+        app.buttons["link.web.add"].tapWhenStill()
         let web = app.links["Web link, swift.org/documentation"]
         XCTAssertTrue(web.waitForExistence(timeout: 5), "the link is named after its address")
         let done = app.buttons["editor.arrange.done"]
@@ -567,7 +575,7 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
 
         link.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Studio Notes 2"), evaluatedWith: title)], timeout: 30)
+        wait(for: title, until: NSPredicate(format: "label BEGINSWITH %@", "Studio Notes 2"), timeout: 30)
         let ribbon = app.buttons["editor.ribbon"]
         XCTAssertTrue(ribbon.waitForExistence(timeout: 10))
         XCTAssertTrue(ribbon.label.hasPrefix("Page 2 of"), "the other notebook opens at the linked page: \(ribbon.label)")
@@ -576,7 +584,7 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertEqual(back.label, "Back to Physics II 3")
         attach(app, "link-notebook-followed")
         back.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Physics II 3"), evaluatedWith: title)], timeout: 30)
+        wait(for: title, until: NSPredicate(format: "label BEGINSWITH %@", "Physics II 3"), timeout: 30)
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         XCTAssertTrue(back.waitForNonExistence(timeout: 5))
         sleep(1)
@@ -599,12 +607,14 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertTrue(replay.waitForExistence(timeout: 10))
         attach(app, "recordings-list")
         replay.tap()
+        // Paused before anything else is looked at: once its 20 seconds are over, a tap starts it again.
+        let play = app.buttons["editor.replay.play"]
+        wait(for: play, until: NSPredicate(format: "label == 'Pause'"), "it starts by itself")
+        play.tap()
+        wait(for: play, until: NSPredicate(format: "label == 'Play'"), "paused")
         let bar = app.descendants(matching: .any)["editor.replay.bar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["editor.back"].waitForNonExistence(timeout: 5), "the toolbar is put away")
-        let play = app.buttons["editor.replay.play"]
-        play.tap()
-        XCTAssertEqual(play.label, "Play", "paused")
         sleep(1)
         attach(app, "replay-start")
         XCTAssertTrue((bar.value as? String ?? "").hasSuffix("of 5 strokes written"), "\(String(describing: bar.value))")
@@ -619,8 +629,11 @@ final class EditorModesUITests: XCTestCase {
         attach(app, "replay-middle")
         let middle = bar.value as? String ?? ""
         XCTAssertTrue(["2 of 5 strokes written", "3 of 5 strokes written"].contains(middle), middle)
-        position.adjust(toNormalizedSliderPosition: 1)
-        sleep(2)
+        // `adjust` only gets near: on a slow machine the thumb stops short of the finger, so it can take another go.
+        for _ in 0..<4 where bar.value as? String != "5 of 5 strokes written" {
+            position.adjust(toNormalizedSliderPosition: 1)
+            sleep(2)
+        }
         attach(app, "replay-end")
         XCTAssertEqual(bar.value as? String, "5 of 5 strokes written")
         XCTAssertTrue(app.descendants(matching: .any)["page.canvas.2"].waitForExistence(timeout: 5), "the replay turned to the second page")
@@ -1013,8 +1026,7 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertTrue(new.waitForExistence(timeout: 10))
         attach(app, "sticker-drawer-own-empty")
         new.tap()
-        let photo = app.scrollViews.images.matching(NSPredicate(format: "label CONTAINS[c] %@", "photo")).firstMatch
-        try XCTSkipUnless(photo.waitForExistence(timeout: 15), "this simulator's photo library is empty")
+        let photo = try app.firstPhotoInPicker()
         photo.tap()
         let mine = app.buttons["sticker.mine.1"]
         let whole = app.buttons["Use Whole Photo"]
@@ -1042,6 +1054,46 @@ final class EditorModesUITests: XCTestCase {
         XCTAssertGreaterThan(placed.frame.width, before.width * 1.2, "the handle makes it larger")
         sleep(1)
         attach(app, "sticker-own-on-page")
+    }
+
+    func testTheSecondScreenShowsOnlyThePageWhileWriting() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-storageRoot", "modes", "-resetStorage", "-seedLibrary", "3", "-drawingInput", "anyInput", "-secondScreenInset"]
+        app.launch()
+        let notebook = app.buttons["notebook.Physics II 3"]
+        XCTAssertTrue(notebook.waitForExistence(timeout: 30))
+        notebook.tap()
+        let canvas = app.descendants(matching: .any)["page.canvas.1"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+
+        app.chooseFromMore("Whole Page", in: "Present")
+        let stage = app.images["presentation.stage.page"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 10), "the page goes up on the second screen")
+        XCTAssertTrue(app.buttons["editor.ribbon"].exists, "the editor stays as it is")
+        XCTAssertFalse(app.buttons["editor.present.done"].exists)
+        XCTAssertEqual(stage.frame.height, 270, accuracy: 2, "the whole page, as tall as the screen")
+
+        let strokes = strokeCount(canvas)
+        drag(on: canvas, y: 0.5)
+        XCTAssertEqual(strokeCount(canvas), strokes + 1, "and is written on as ever")
+        canvas.pinch(withScale: 2, velocity: 1.5)
+        sleep(1)
+        XCTAssertEqual(stage.frame.height, 270, accuracy: 2, "zooming in doesn't show")
+        attach(app, "second-screen-writing")
+
+        app.chooseFromMore("Page as I See It", in: "Present")
+        sleep(1)
+        XCTAssertGreaterThan(stage.frame.height, 270 * 1.08, "until the page is shown as it is seen here")
+        attach(app, "second-screen-as-seen")
+
+        app.chooseFromMore("Mirror iPad", in: "Present")
+        XCTAssertTrue(stage.waitForNonExistence(timeout: 5), "the second screen is handed back")
+
+        app.chooseFromMore("Whole Page", in: "Present")
+        XCTAssertTrue(stage.waitForExistence(timeout: 10))
+        app.buttons["editor.back"].tap()
+        XCTAssertTrue(notebook.waitForExistence(timeout: 10))
+        XCTAssertTrue(stage.waitForNonExistence(timeout: 5), "and when the notebook is closed")
     }
 
     func testPresentingTakesOverASecondScreen() throws {

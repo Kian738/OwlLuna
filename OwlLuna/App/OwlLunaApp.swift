@@ -7,6 +7,7 @@ final class OwlLunaAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         LaunchOptions.forgetSavedSettings()
         AppearanceKeeper.shared.start()
+        HoverKeeper.shared.start()
         BenchProbes.start()
         return true
     }
@@ -75,7 +76,6 @@ struct OwlLunaRoot: View {
         }
         .background(Color.paper.ignoresSafeArea())
         .risesIntoTitlebar()
-        .progressViewStyle(.thread)
         .environment(curtain)
         .appModels(app)
         .task {
@@ -120,5 +120,7 @@ extension View {
     @MainActor
     func appModels(_ app: AppModel = .shared) -> some View {
         environment(app).environment(app.library).environment(app.activity).environment(app.flashcards).modelContainer(app.container)
+            // A style set at the root doesn't reach a sheet or a cover.
+            .progressViewStyle(.thread)
     }
 }

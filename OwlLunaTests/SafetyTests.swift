@@ -1,6 +1,7 @@
 import XCTest
 import PencilKit
 import SwiftData
+import SwiftUI
 @testable import OwlLuna
 
 /// Regression tests for the data-safety findings from the Phase 2 review.
@@ -20,11 +21,6 @@ final class DocumentSafetyTests: XCTestCase {
 
     private func ink(_ count: Int) -> PKDrawing {
         PKDrawing(strokes: (0..<count).map { dot(at: CGPoint(x: 60 + CGFloat($0) * 25, y: 90)) })
-    }
-
-    private func waitUntil(_ timeout: TimeInterval = 5, _ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     private func blockWrites(_ document: NotebookDocument) throws {
@@ -80,13 +76,318 @@ final class DocumentSafetyTests: XCTestCase {
         DocumentRegistry.shared.unregister(document.id, document: document)
     }
 
+    /// A notebook with a page of ink taken out and saved, open in window "a", that waits until `letGo` as it is put away.
+    private func openNotebookHeldAsItCloses() async throws -> (document: NotebookDocument, store: LibraryStore, removed: UUID, letGo: () -> Void) {
+        let (document, root) = try await makeDocument(), registry = DocumentRegistry.shared, schema = LibraryIndex.schema
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let store = LibraryStore(root: root, context: container.mainContext)
+        registry.register(document, scene: "a")
+        addTeardownBlock { @MainActor in
+            registry.unregister(document.id, document: document)
+            withExtendedLifetime(container) {}
+        }
+        document.undoManager.groupsByEvent = false
+        let page = document.pages[1].id
+        _ = await document.ink(page)
+        document.undoManager.beginUndoGrouping()
+        document.canvasDidChangeInk(page, to: ink(5))
+        document.undoManager.endUndoGrouping()
+        _ = await document.flush()
+        document.undoManager.beginUndoGrouping()
+        document.removePages([page])
+        document.undoManager.endUndoGrouping()
+        _ = await document.flush()
+        document.releaseCleanInk()
+        let (held, hold) = AsyncStream<Void>.makeStream()
+        document.perform { for await _ in held {} }
+        return (document, store, page, { hold.finish() })
+    }
+
+    /// Puts a notebook away as a tab behind the bar is, and returns once that is waiting.
+    private func startPuttingAway(_ document: NotebookDocument, _ store: LibraryStore) async -> Task<Void, Never> {
+        var started = false
+        let task = Task {
+            started = true
+            await EditorScreen.putAway(document, store: store)
+        }
+        await waitUntil { started }
+        return task
+    }
+
+    func testANotebookOpenedAgainWhileItIsPutAwayStaysOpen() async throws {
+        let (document, store, removed, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared, id = document.id
+        let closing = await startPuttingAway(document, store)
+        let again = try await registry.open(id, root: store.root, scene: "b") { _ in }
+        XCTAssertTrue(again === document)
+        letGo()
+        await closing.value
+
+        XCTAssertTrue(registry.document(for: id) === document, "it is its new editor's now")
+        XCTAssertEqual(registry.sceneIdentifier(for: id), "b")
+        let taken = registry.take(id)
+        if taken { registry.release(id) }
+        XCTAssertFalse(taken, "so a sync leaves its files alone")
+        document.undoManager.undo()
+        let back = await document.ink(removed).strokes.count
+        XCTAssertEqual(back, 5, "and a page taken out still comes back with its ink")
+
+        await EditorScreen.putAway(document, store: store)
+        XCTAssertNil(registry.document(for: id), "closed for good, it goes")
+        let saved = try await registry.open(id, root: store.root, scene: nil) { _ in }
+        defer { registry.unregister(id, document: saved) }
+        XCTAssertFalse(saved === document)
+        let kept = await saved.ink(removed).strokes.count
+        XCTAssertEqual(kept, 5)
+    }
+
+    func testANotebookOpenedAndClosedAgainWhileItIsPutAwayCloses() async throws {
+        let (document, store, _, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared, id = document.id
+        let first = await startPuttingAway(document, store)
+        _ = try await registry.open(id, root: store.root, scene: "b") { _ in }
+        let second = await startPuttingAway(document, store)
+        XCTAssertTrue(registry.document(for: id) === document, "found while it is still being saved")
+        XCTAssertNil(registry.sceneIdentifier(for: id), "but no window has it open")
+        letGo()
+        await first.value
+        await second.value
+        XCTAssertNil(registry.document(for: id))
+        let taken = registry.take(id)
+        XCTAssertTrue(taken)
+        if taken { registry.release(id) }
+    }
+
+    func testANotebookOpenedAgainAsItsLastSaveFailsStaysOpen() async throws {
+        let (document, store, _, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared, id = document.id
+        let page = document.pages[0].id
+        _ = await document.ink(page)
+        try blockWrites(document)
+        document.undoManager.beginUndoGrouping()
+        document.canvasDidChangeInk(page, to: ink(3))
+        document.undoManager.endUndoGrouping()
+        let closing = await startPuttingAway(document, store)
+        _ = try await registry.open(id, root: store.root, scene: "b") { _ in }
+        letGo()
+        await closing.value
+        XCTAssertTrue(document.hasUnsavedChanges)
+        XCTAssertTrue(registry.openNotebooks.contains(id), "its editor has it, and goes on trying to save")
+        try unblockWrites(document)
+        let saved = await document.flush()
+        XCTAssertTrue(saved)
+        XCTAssertTrue(registry.openNotebooks.contains(id))
+    }
+
+    /// Opens the notebook afresh and gives it a page of ink, all saved.
+    private func addPage(to id: UUID, in root: StorageRoot) async throws -> (document: NotebookDocument, page: UUID) {
+        let document = try await DocumentRegistry.shared.open(id, root: root, scene: "b") { _ in }
+        addTeardownBlock { @MainActor in DocumentRegistry.shared.unregister(id, document: document) }
+        let page = NotebookPage.template(.grid, color: .white, size: .letter)
+        document.insertPages([page], at: 0, ink: [page.id: ink(4)])
+        let saved = await document.flush()
+        XCTAssertTrue(saved)
+        return (document, page.id)
+    }
+
+    func testATabIsPutAwayWithoutWaitingForTheOthers() async throws {
+        let (slow, store, _, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared
+        let (quick, _) = try await makeDocument(root: store.root)
+        registry.register(quick, scene: "a")
+        let closing = Task { await EditorScreen.putAway([slow, quick], store: store) }
+        await waitUntil { registry.document(for: quick.id) == nil }
+        XCTAssertNil(registry.document(for: quick.id), "it is closed while the first still waits")
+        XCTAssertNotNil(registry.document(for: slow.id))
+
+        let (again, page) = try await addPage(to: quick.id, in: store.root)
+        letGo()
+        await closing.value
+        XCTAssertNil(registry.document(for: slow.id))
+        XCTAssertTrue(registry.document(for: quick.id) === again, "and the close that has ended leaves its next editor alone")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: again.package.inkURL(page).path(percentEncoded: false)))
+    }
+
+    func testANotebookAlreadyClosedIsNotPutAwayAgain() async throws {
+        let (document, store, _, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared
+        letGo()
+        await EditorScreen.putAway(document, store: store)
+        let (again, page) = try await addPage(to: document.id, in: store.root)
+        await EditorScreen.putAway(document, store: store)
+        XCTAssertTrue(registry.document(for: document.id) === again)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: again.package.inkURL(page).path(percentEncoded: false)),
+                      "the old document knows nothing of the page, so clearing up after it would take the page's ink")
+    }
+
+    private func show(_ editor: some View, in editors: EditorWindow = EditorWindow(), store: LibraryStore) throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first), window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: editor
+            .environment(store).environment(FlashcardLibrary(root: store.root)).environment(WritingActivity(root: store.root)).environment(editors))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in
+            window.rootViewController = nil
+            window.isHidden = true
+        }
+    }
+
+    func testAnEditorSlowToCloseLeavesANotebookOpenedAgainMeanwhile() async throws {
+        let (document, store, removed, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared, id = document.id
+        var closed = false
+        try show(EditorScreen(notebookID: id, sceneID: "a") { closed = true }, store: store)
+        await waitUntil { document.inkObserver != nil }
+        XCTAssertNotNil(document.inkObserver, "the editor is up")
+        NotificationCenter.default.post(name: .owlLunaCloseEditor, object: id)
+        _ = try await registry.open(id, root: store.root, scene: "b") { _ in }
+        letGo()
+        await waitUntil { closed }
+        XCTAssertTrue(closed, "the first editor goes")
+
+        XCTAssertTrue(registry.document(for: id) === document, "and the notebook stays open in the other window")
+        XCTAssertEqual(registry.sceneIdentifier(for: id), "b")
+        document.undoManager.undo()
+        let back = await document.ink(removed).strokes.count
+        XCTAssertEqual(back, 5)
+    }
+
+    func testATabOpenedAgainWhileItsEditorIsSlowToCloseStays() async throws {
+        let (document, store, _, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared, id = document.id
+        let (other, _) = try await makeDocument(root: store.root)
+        registry.register(other, scene: "a")
+        addTeardownBlock { @MainActor in registry.unregister(other.id, document: other) }
+        let editors = EditorWindow()
+        editors.show(OpenNotebook(id: other.id))
+        editors.show(OpenNotebook(id: id))
+        var closed = false
+        try show(EditorPanes(primary: OpenNotebook(id: id), sceneID: "a") { closed = true }, in: editors, store: store)
+        await waitUntil { document.inkObserver != nil }
+        XCTAssertNotNil(document.inkObserver, "the editor is up")
+
+        editors.closing = .tab
+        NotificationCenter.default.post(name: .owlLunaCloseEditor, object: id)
+        editors.select(other.id)
+        await waitUntil { other.inkObserver != nil }
+        let turn = registry.turn(of: id)
+        editors.select(id)
+        await waitUntil { registry.turn(of: id) != turn }
+        XCTAssertNotEqual(registry.turn(of: id), turn, "the tab is on show again")
+        letGo()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(editors.tabs.map(\.id), [other.id, id])
+        XCTAssertTrue(registry.document(for: id) === document)
+        XCTAssertFalse(closed)
+    }
+
+    func testANotebookThatWasBesideAndIsNowInAnotherWindowIsNotPutAway() async throws {
+        let (document, store, _, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared
+        let (beside, _) = try await makeDocument(root: store.root)
+        registry.register(beside, scene: "a")
+        addTeardownBlock { @MainActor in registry.unregister(beside.id, document: beside) }
+        let editors = EditorWindow()
+        editors.scene = "a"
+        editors.show(OpenNotebook(id: document.id))
+        editors.beside = OpenNotebook(id: beside.id)
+        var closed = false
+        try show(EditorPanes(primary: OpenNotebook(id: document.id), sceneID: "a") { closed = true }, in: editors, store: store)
+        await waitUntil { document.inkObserver != nil && beside.inkObserver != nil }
+        XCTAssertNotNil(beside.inkObserver, "both editors are up")
+
+        editors.closing = .tab
+        NotificationCenter.default.post(name: .owlLunaCloseEditor, object: document.id)
+        let other = try XCTUnwrap(UIApplication.shared.connectedScenes.first { $0 is UIWindowScene }).session.persistentIdentifier
+        registry.register(beside, scene: other)
+        letGo()
+        await waitUntil { closed }
+        XCTAssertTrue(closed)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(registry.document(for: beside.id) === beside)
+        XCTAssertEqual(registry.sceneIdentifier(for: beside.id), other)
+    }
+
+    func testAnEditorThatStaysOpensTheVersionASyncBroughtWhileItWasClosing() async throws {
+        let (document, root) = try await makeDocument(), registry = DocumentRegistry.shared, id = document.id, schema = LibraryIndex.schema
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let store = LibraryStore(root: root, context: container.mainContext)
+        registry.register(document, scene: "a")
+        addTeardownBlock { @MainActor in
+            registry.document(for: id).map { registry.unregister(id, document: $0) }
+            withExtendedLifetime(container) {}
+        }
+        var taken = false
+        try show(EditorScreen(notebookID: id, sceneID: "a", beforeClose: {
+            _ = await document.flush()
+            taken = registry.takeOpen(id)
+            return false
+        }) {}, store: store)
+        await waitUntil { document.inkObserver != nil }
+        NotificationCenter.default.post(name: .owlLunaCloseEditor, object: id)
+        await waitUntil { taken }
+        XCTAssertTrue(taken, "a sync set the document aside")
+        registry.release(id)
+        await waitUntil { registry.document(for: id)?.inkObserver != nil }
+        let now = try XCTUnwrap(registry.document(for: id), "the editor has the notebook open again")
+        XCTAssertFalse(now === document, "as the newer version, since nothing written in the old one is saved")
+    }
+
+    /// Locks notebooks as the library does, with Face ID passed that once.
+    private func lockInLibrary(_ documents: [NotebookDocument], _ store: LibraryStore) async throws -> NotebookLock {
+        let lock = NotebookLock.shared, usual = lock.authenticator, ids = documents.map(\.id)
+        lock.authenticator = ScriptedAuthenticator(passes: 1)
+        addTeardownBlock { @MainActor in
+            lock.authenticator = usual
+            ids.forEach(lock.lock)
+        }
+        documents.forEach { store.index($0.manifest) }
+        let records = try ids.map { try XCTUnwrap(store.record($0)) }
+        let failure = records.count == 1 ? await store.toggleLock(records[0]) : await store.lock(records)
+        XCTAssertNil(failure)
+        XCTAssertTrue(documents.allSatisfy(\.manifest.library.isLocked))
+        return lock
+    }
+
+    func testANotebookLockedWhileItIsStillClosingIsLocked() async throws {
+        let (document, store, _, letGo) = try await openNotebookHeldAsItCloses()
+        let closing = await startPuttingAway(document, store)
+        let lock = try await lockInLibrary([document], store)
+        letGo()
+        await closing.value
+        XCTAssertFalse(lock.isUnlocked(document.id), "no editor is left to lock it again")
+    }
+
+    func testOnlyTheNotebookOnShowStaysOpenAsItIsLocked() async throws {
+        let (shown, store, _, letGo) = try await openNotebookHeldAsItCloses(), registry = DocumentRegistry.shared
+        letGo()
+        let (behind, _) = try await makeDocument(root: store.root)
+        registry.register(behind, scene: "a")
+        addTeardownBlock { @MainActor in registry.unregister(behind.id, document: behind) }
+        let editors = EditorWindow()
+        editors.show(OpenNotebook(id: behind.id))
+        editors.keep(behind)
+        editors.show(OpenNotebook(id: shown.id))
+        try show(EditorPanes(primary: OpenNotebook(id: shown.id), sceneID: "a") {}.environment(\.scenePhase, .active), in: editors, store: store)
+        await waitUntil { shown.inkObserver != nil }
+        XCTAssertNotNil(shown.inkObserver, "the editor is up")
+
+        let lock = try await lockInLibrary([shown, behind], store)
+        XCTAssertTrue(lock.isUnlocked(shown.id), "what is being written in stays open")
+        XCTAssertFalse(lock.isUnlocked(behind.id), "a tab behind the bar has no editor to lock it again")
+        editors.select(behind.id)
+        await waitUntil { !lock.isUnlocked(shown.id) }
+        XCTAssertFalse(lock.isUnlocked(shown.id), "and is locked again once it goes behind the bar")
+    }
+
+    func testANotebookInAWindowOffTheScreenDoesNotStayOpenAsItIsLocked() async throws {
+        let (document, store, _, letGo) = try await openNotebookHeldAsItCloses()
+        letGo()
+        try show(EditorScreen(notebookID: document.id, sceneID: "a") {}.environment(\.scenePhase, .background), store: store)
+        await waitUntil { document.inkObserver != nil }
+        XCTAssertNotNil(document.inkObserver, "the editor is up")
+        let lock = try await lockInLibrary([document], store)
+        XCTAssertFalse(lock.isUnlocked(document.id), "its window has left the screen already, which is when it would be locked again")
+    }
+
     func testAPendingSaveKeepsAnUnreferencedDocumentAlive() async throws {
         var (document, root): (NotebookDocument?, StorageRoot) = try await makeDocument()
         let id = try XCTUnwrap(document?.id)
         document?.saveDelay = .milliseconds(80)
         document?.addRecording(RecordingEntry(id: UUID(), file: "lecture.m4a", createdAt: .now, duration: 12))
         document = nil
-        try await Task.sleep(for: .milliseconds(400))
+        try await waitUntil { try await !savedManifest(root, id).recordings.isEmpty }
         let manifest = try await savedManifest(root, id)
         XCTAssertEqual(manifest.recordings.map(\.file), ["lecture.m4a"], "a recording added as the editor closes must still be saved")
     }
@@ -235,27 +536,31 @@ final class DocumentSafetyTests: XCTestCase {
     func testTurningPagesDoesNotPostponeAnInkSave() async throws {
         let (document, _) = try await makeDocument(pages: 6)
         document.saveDelay = .milliseconds(150)
+        document.maxSaveLatency = .seconds(600)
         let page = document.pages[0].id
         _ = await document.ink(page)
         document.canvasDidChangeInk(page, to: ink(2))
-        for index in 1..<6 {
-            try await Task.sleep(for: .milliseconds(60))
-            document.noteCurrentPage(index)
+        var turns = 0
+        await waitUntil(every: 0.06) {
+            turns += 1
+            document.noteCurrentPage(turns % 6)
+            return !document.hasUnsavedInk(page)
         }
         XCTAssertFalse(document.hasUnsavedInk(page), "the ink save was due before the page turns were")
     }
 
     func testContinuousWritingStillSavesWithinTheLatencyCap() async throws {
         let (document, _) = try await makeDocument()
-        document.saveDelay = .milliseconds(200)
+        document.saveDelay = .seconds(600)
         document.maxSaveLatency = .milliseconds(300)
         let page = document.pages[0].id
         _ = await document.ink(page)
-        var savedWhileWriting = false
-        for count in 1...16 {
-            document.canvasDidChangeInk(page, to: ink(count))
-            try await Task.sleep(for: .milliseconds(50))
-            if FileManager.default.fileExists(atPath: document.package.inkURL(page).path(percentEncoded: false)) { savedWhileWriting = true }
+        var count = 0, savedWhileWriting = false
+        await waitUntil(every: 0.05) {
+            count += 1
+            document.canvasDidChangeInk(page, to: ink(count % 16 + 1))
+            savedWhileWriting = FileManager.default.fileExists(atPath: document.package.inkURL(page).path(percentEncoded: false))
+            return savedWhileWriting
         }
         XCTAssertTrue(savedWhileWriting, "a stroke every 50 ms must not hold the save back indefinitely")
     }
@@ -324,7 +629,7 @@ final class RegistrySafetyTests: XCTestCase {
         XCTAssertFalse(taken, "a sync waits while the old files go")
 
         let opening = Task { try await registry.open(manifest.id, root: root, scene: nil) { _ in } }
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil(after: 0.1) { registry.isOpening(manifest.id) }
         XCTAssertTrue(registry.isOpening(manifest.id))
         XCTAssertNil(registry.document(for: manifest.id), "and so does opening the notebook")
 
@@ -452,6 +757,22 @@ final class StorageSafetyTests: XCTestCase {
         page.paperID = "custom-paper"
         XCTAssertNotEqual(page.appearanceKey, oldKey)
     }
+
+    /// Up to 1.0 a thumbnail could be saved with another page's colours in it.
+    func testThumbnailsSavedUpTo1_0AreDrawnAgain() async throws {
+        let (package, manifest) = try await makePackage()
+        let page = manifest.pages[0], name = PageThumbnailer.key(for: page, night: false)
+        try FileManager.default.createDirectory(at: package.thumbsDirectory, withIntermediateDirectories: true)
+        let old = package.thumbsDirectory.appending(path: "\(page.id.uuidString)-\(name).png"), new = package.thumbURL(page.id, key: name)
+        let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { UIColor.red.setFill(); $0.fill($0.format.bounds) }
+        try XCTUnwrap(dot.pngData()).write(to: old)
+
+        let drawn = await PageThumbnailer.thumbnail(package: package, page: page)
+        XCTAssertEqual(drawn?.size.width, PageThumbnailer.pixelWidth, "the page, not what was saved of it")
+        await package.collectGarbage(keeping: manifest)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path(percentEncoded: false)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: new.path(percentEncoded: false)))
+    }
 }
 
 final class ManifestSafetyTests: XCTestCase {
@@ -551,11 +872,6 @@ final class LibraryStoreSafetyTests: XCTestCase {
         return manifest
     }
 
-    private func waitUntil(_ timeout: TimeInterval = 5, _ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
-    }
-
     func testIndexingAnUnchangedManifestLeavesTheRecordAlone() async throws {
         let (store, _, _) = try makeStore()
         let manifest = try await makeNotebook(store)
@@ -650,8 +966,7 @@ final class LibraryStoreSafetyTests: XCTestCase {
         await Task.yield()
         let opening = Task { try await registry.open(manifest.id, root: root, scene: nil) { _ in } }
         defer { opening.cancel() }
-        let deadline = Date().addingTimeInterval(5)
-        while !registry.isOpening(manifest.id), Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        await waitUntil { registry.isOpening(manifest.id) }
         guard registry.isOpening(manifest.id) else {
             return XCTFail("The notebook did not begin opening")
         }

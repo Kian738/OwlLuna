@@ -15,7 +15,7 @@ Names are spelt as the app spells them. In the editor, ⋯ is More, + is Add, th
 
 ## Before you start
 
-TestFlight is a Release build: no launch arguments, no profiling, and Console hides IDs and errors as `<private>`. Run from Xcode (Debug) for launch arguments and full logs in Xcode's console, after setting up signing ([README › Getting started](../README.md#getting-started)). Product › Profile builds Release into Instruments. Use one build per section.
+TestFlight is a Release build: no launch arguments, no profiling, and Console hides IDs and errors as `<private>`. Run from Xcode (Debug) for launch arguments and full logs in Xcode's console, after setting up signing ([README › Build from source](../README.md#build-from-source)). Product › Profile builds Release into Instruments. Use one build per section.
 
 Evidence:
 
@@ -173,8 +173,45 @@ To finish, compare the two libraries notebook by notebook.
 5. Highlight over a PDF's print, a picture and your own writing, with the ruler too. Switch between a pen, the highlighter and the eraser. Turn on Eraser › Highlighter Only and rub across a highlight with writing under it, in both eraser kinds.
 6. With a trackpad or mouse, click the pen in hand so Pen Options opens, close it, go to the Home Screen and come back. Do it again leaving the pointer resting on the pen. Then with an Apple Pencil, tap the pen in hand, close Pen Options with the Pencil held just over the pen, and leave and come back.
 7. On Kraft, on Charcoal and over a PDF, write in white and in a light colour and highlight a line of it. Take the eraser, then rub across the highlight and the writing with a finger and with the Pencil, hand resting on the page, in both eraser kinds. Do the same in the Zoom Window, going from the lasso to the eraser and back.
+8. With an Apple Pencil that hovers, open Customise Tools, add Study Tape and close the card with the tip held just over the tray. Do the same with Handwriting to Text, then tap it on and off. Tap Sticker and close the drawer. Lift the Pencil well away after each.
+9. On a page with no highlight, draw one and tap Undo at once, ten times over. Do it again zoomed in.
 
-Expect: each kind looks like its picture in the roll and marks even at the thinnest Width. Low opacity is fainter, never darker. Ink keeps up with the tip, doesn't change on lift, and is sharp at 5×. Swatches match the ink in light, dark and on Chalkboard. The calligraphy pen only appears on iPadOS 26. Whole Strokes takes exactly the strokes touched, Part of a Stroke cuts only under the width shown, one Undo restores one rub, and erasing never scrolls. Print under a highlight stays as dark as beside it, also while the stroke is drawn, and a highlight is always under the pens' ink. Nothing blinks or changes shade when the tool changes: light ink keeps its colour with the eraser in hand on every paper. A highlight goes under the eraser at the same moment as the writing, and nothing rubbed comes back at lift. Highlighter Only takes highlighter and leaves the writing. After coming back, every pen is in its own slot and no pen is left highlighted.
+Expect: each kind looks like its picture in the roll and marks even at the thinnest Width. Low opacity is fainter, never darker. Ink keeps up with the tip, doesn't change on lift, and is sharp at 5×. Swatches match the ink in light, dark and on Chalkboard. The calligraphy pen only appears on iPadOS 26. Whole Strokes takes exactly the strokes touched, Part of a Stroke cuts only under the width shown, one Undo restores one rub, and erasing never scrolls. Print under a highlight stays as dark as beside it, also while the stroke is drawn, and a highlight is always under the pens' ink. Nothing blinks or changes shade when the tool changes: light ink keeps its colour with the eraser in hand on every paper. A highlight goes under the eraser at the same moment as the writing, and nothing rubbed comes back at lift. Highlighter Only takes highlighter and leaves the writing. After coming back, every pen is in its own slot and no pen is left highlighted. Once the Pencil is away, no button in the tray is left grey, and a shortcut that is on has one clean blue frame. An undone highlight is gone at once.
+
+## Moving the tool tray
+
+1. Hold the tray for half a second with a finger, between two buttons and then on a pen, and slide it to each side, to the top and back to the bottom. Do it again with the Pencil, and with a mouse or trackpad.
+2. At each place take up a pen, open its options, turn on Shapes and draw one. Write right beside the tray for a minute, with your hand resting on the page and then on the tray itself.
+3. Hold a pen without moving and let go, then the eraser. Swipe quickly along the pens with eight of them in the tray.
+4. With the tray at a side: turn the iPad, open a second notebook beside this one, open the zoom window, open a whiteboard, and go through Focus Mode, Select Ink, Find and Present.
+5. With the tray at the top, on an iPad that shows apps in windows: slide it away from there, once with the app filling the screen, once in a smaller window and once in Focus Mode.
+6. Move it from Customise Tools › Tray Position, with VoiceOver on too. Close the app and open it again.
+7. With a keyboard and two notebooks side by side, catch ink in the first and then in the second, slide the tray to a side and press ⌘X.
+
+Expect: it lifts with a tick and stays under the finger, the nearest place is mustard, and a slide never takes a pen or presses a button. A hand resting on the tray while you write does nothing. At 100% no page lies under a tray at a side or at the top, and nothing drifts sideways. The page you were reading stays where it was. Holding a pen without moving opens its options, holding the eraser takes it, and a swipe scrolls the pens. The window never moves in place of the tray. ⌘X cuts the ink caught last, in the second notebook.
+
+## Zoom and its lock
+
+1. Pinch in and out and watch the figure after the title. Tap it and pick 100%, then 25%, 90% and 500%.
+2. Write a line at 100%, pinch, write another, pick 100% again and write a third.
+3. Close the lock. Pinch, scroll with two fingers, turn the iPad, turn pages one at a time, open and close a whiteboard, present and come back. Pick another value while it is locked.
+4. Leave the notebook locked, close the app, and open the notebook again. Then unlock it and pinch. Do the same with a notebook that is only a whiteboard.
+5. On an iPhone held upright and in a narrow window, do the same from ⋯ › View. Then set a larger text size, open a notebook with a long title and look at the bar. Do it again in one of the accessibility sizes.
+6. On an iPad that shows apps in windows, make the window narrower bit by bit. Do it again with a whiteboard open after some pages, and once more while recording.
+7. On the oldest iPad and iPhone you have, scroll fast at 25% through a long notebook full of ink.
+
+Expect: the figure follows the fingers and never makes the bar jump. The first and third lines are the same size to the eye and in an export. Locked, only a picked value or Fit Width and Fit Page change the zoom, and the notebook opens at it again. The values are dark on light by day and light on dark at night. The title and the zoom never touch a button, in any window or text size, and where the zoom has no room it is in ⋯ › View. No button gives way to a plain "…" that opens nothing. With larger text a title is never cut short for the zoom. At 25% the scroll keeps up with the finger.
+
+## Undo wheel
+
+1. Write three lines of small writing with an Apple Pencil Pro. Hold Undo with a finger and drag left without lifting, then right. Do it again with the Pencil.
+2. Lift, turn the wheel itself back and forth, fast and slowly, then write on the page with the Pencil.
+3. Squeeze for the ink dish and hold its Undo with the Pencil, hand resting on the page. Drag back and lift.
+4. With Draw With › Pencil and Finger, bring the wheel out, go back some steps and tap the page with a finger.
+5. Do step 1 on a page of about 600 strokes, and on an iPhone.
+6. On an iPad with windows on, hold Undo in Select Ink and drag.
+
+Expect: the writing goes and comes back with the wheel, a step for each rib, and never flickers or lags far behind. The Pencil Pro, or the iPhone, ticks for each rib. A resting hand doesn't close the wheel. Where only the Pencil draws, the first stroke in step 2 is kept and puts the wheel away. The tap in step 4 puts it away and leaves no dot, and Redo still works. In step 6 iPadOS may move the window instead, and the wheel stays out.
 
 ## Even Colour
 
@@ -291,6 +328,20 @@ Expect: only rested shapes straighten, into the kind drawn. Undo gives your stro
 
 Tunable (`ShapeSnap`, `TouchRests`, `ShapeRecognizer`): rest 0.45 s within 6 pt, taken within 2 s of lifting. Smallest shape 24 pt. A closed stroke that runs on past its start is cut there, if the rest stays within a quarter of its size. Three or four sides must fit at least as well as an ellipse. An arrow's hook is up to a third of the line, or barbs up to half, turned back 10° to 65°.
 
+### Ticks in an Apple Pencil Pro
+
+Needs an Apple Pencil Pro and an iPad that supports it, with Straighten Shapes and Circle and Hold to Select on. The ticks have never been felt: the simulator has no Pencil.
+
+1. Draw a slanted line, a circle and a rectangle, and lift as soon as each ticks. Do each 20 times.
+2. Draw a line nearly level, then one nearly upright, and rest.
+3. Loop round two words and rest until it ticks, then lift.
+4. Rest at the end of a wavy line, a shape under 24 pt and a stroke along the ruler. Rest with the eraser, and with Straighten Shapes off. Write a page with your usual pauses.
+5. Lasso a straightened line and drag one end slowly all the way round.
+
+Expect: one tick about half a second into the rest, felt before you lift, and every stroke that ticked straightens or selects. Level and upright lines give a second, lighter tick just after the first. Step 4 is silent, apart from a pause on a stroke that would straighten if lifted there. The dragged end ticks once each time it settles level, upright or at 45°. Count strokes that ticked and stayed as drawn, and the other way round. Note whether the two ticks can be told apart, and whether a quick flick away after the tick loses the hold.
+
+Tunable (`ShapeSnap.holdDuration`, `PageStackController.pencilRested`): the tick comes at 0.45 s, the second 0.12 s after it.
+
 ## Zoom window
 
 In a ruled notebook, ⋯ › View › Zoom Window.
@@ -325,8 +376,9 @@ The simulator's keyboard and a pointer on a knob are stand-ins, so the strip ove
 3. Repeat step 1 with a keyboard attached, with the on-screen keyboard floating, and on iPadOS 18.
 4. Tap Done, select the box and open Text Style. Slide the size knob with a finger, then with the Pencil. Hold +. Tap Undo.
 5. With VoiceOver, swipe up and down on Size, on the card and on the strip.
+6. With a keyboard attached, type in a box and choose More › Delete Page. Press ⌘Z, ⌘A and ⌘X, then Esc. Do the same with Rename… in the title's menu.
 
-Expect: the line being typed stays above the strip. Every control leaves the caret where it was. A card takes the keyboard's place, and the keyboard comes back when it closes. The half-typed word stays marked and is bold once chosen. With a keyboard attached nothing of the system's covers the strip. The knob doesn't jump when picked up, the box grows as it slides, and one Undo takes back the whole slide or the whole hold. VoiceOver moves the size a point a swipe.
+Expect: the line being typed stays above the strip. Every control leaves the caret where it was. A card takes the keyboard's place, and the keyboard comes back when it closes. The half-typed word stays marked and is bold once chosen. With a keyboard attached nothing of the system's covers the strip. The knob doesn't jump when picked up, the box grows as it slides, and one Undo takes back the whole slide or the whole hold. VoiceOver moves the size a point a swipe. Behind a card the box keeps its words, and after Esc typing goes on at the caret.
 
 ## PDF text
 
@@ -366,7 +418,7 @@ Expect: OwlLuna is offered where PDFs are shared. A shared PDF, or one dropped o
 
 Sharing from Files to OwlLuna on the iPad Pro 11-inch simulator (iOS 27.0) made the notebook, emptied the inbox and left the file in Files. The card has only had a stand-in share (`-sharePDF`) on the simulator. The drops haven't been tried outside unit tests.
 
-For [issue 26](https://github.com/owaisazmal/OwlLuna/issues/26), also run the checks in [PDF-IMPORT-26.md](PDF-IMPORT-26.md#device-checks-still-needed): an iCloud PDF whose download was removed, the same offline, and a retry once it can be reached.
+For [issue 26](https://github.com/owaisazmal/OwlLuna/issues/26), also try an iCloud PDF whose download was removed, the same offline, and a retry once it can be reached.
 
 ## SVG export
 
@@ -405,6 +457,18 @@ Expect: backups are never greyed out solely because Files reports a generic type
 
 Expect: nothing in the library is ever replaced, a file that arrives while a notebook is open leaves it open, and the copy AirDrop hands over is gone from the app's inbox afterwards. Keep a screenshot of each slip.
 
+## Folders inside folders
+
+1. In the sidebar, hold a folder until it lifts and drop it on the one next to it, quickly and then slowly. Drop it on the top edge of a row at the top level to take it out again, and undo that.
+2. Open the folder. Drop a notebook on one of its cases, then one case on another.
+3. Hold New and choose New Folder Inside. Then use New Folder in the sidebar and choose a place under Inside.
+4. On an iPhone, do step 1 in the list of shelves, then go down through three cases and back up with the plate at the top left. On a folded Duo, open a folder and hold New.
+5. On a Mac, do steps 1 and 2 with the pointer.
+
+Expect: every drop lands. While a folder is held over a row, the row has a cobalt outline if the folder would go inside, or a dashed mustard line at the edge it would go beside. A case has the outline for what it would take. A new folder's case is in sight as soon as it is made, and Back returns through each folder to the list.
+
+The drags and Back have run on the iPad Pro 11-inch and iPhone 17 simulators (iOS 27.2). The Duo's New and the Mac haven't been tried.
+
 ## Face ID
 
 1. Touch and hold a notebook › Lock…, allowing Face ID.
@@ -413,9 +477,11 @@ Expect: nothing in the library is ever replaced, a file that arrives while a not
 4. Reach it by a link, Open Another Notebook Beside… and Open Another Notebook in a Tab….
 5. Export as PDF, then Settings › Backup › Back Up Library….
 6. Record Audio in it, pull down Notification Centre, then go to the Home Screen.
-7. Remove Lock…. With the iPad's passcode off, try Lock… again.
+7. Remove Lock…, then lock it from its title menu while it is open, once with Face ID or Touch ID and once with the passcode.
+8. Remove Lock…, open it in one window, lock it from the library of a second, and go back to the first.
+9. Remove Lock…. With the iPad's passcode off, try Lock… again.
 
-Expect: the prompt reads "OwlLuna uses Face ID to open the notebooks you have locked." Every way in asks once, and a refusal keeps you out. Coming back shows "“Title” is locked" with Unlock, and the app switcher never shows the pages. Export and backup ask first. The recording survives Notification Centre and is saved at the Home Screen. Without a passcode: "To lock notebooks, set a passcode on this iPad in Settings first."
+Expect: the prompt reads "OwlLuna uses Face ID to open the notebooks you have locked." Every way in asks once, and a refusal keeps you out. Coming back shows "“Title” is locked" with Unlock, and the app switcher never shows the pages. Export and backup ask first. The recording survives Notification Centre and is saved at the Home Screen. Locked from its own menu, it stays open until you leave it. Locked from the second window, it is behind its lock in the first. Without a passcode: "To lock notebooks, set a passcode on this iPad in Settings first."
 
 ## Translation
 
@@ -456,6 +522,22 @@ Set a passcode and Auto-Lock at 2 minutes, use two notebooks (one locked), and p
 5. Record, then swipe OwlLuna away (or stop it from Xcode).
 
 Expect: in step 1 the indicator shows, no notice appears, the iPad locks as usual, and recordings run their full length without gaps. In step 2 the other window can neither play nor record while the first carries on, and closing the first leaves "Recording stopped at … when its window was closed." Step 3 keeps the iPad awake, then "… when the notebook locked." Step 4 gives "… when another app needed the microphone" and "… when the iPad's cover was closed", keeps the audio up to the call, and shows no save error. Step 5 gives "… when OwlLuna quit" and plays to the cut. Every recording shares as `.m4a`, and none lists as 0:00.
+
+## Voice notes
+
+With speech playing, on a page of handwriting:
+
+1. Choose + › Voice Note. Write a line while it records, and tap the label after about twenty seconds.
+2. Tap it, tap it again, and once more. Let it play to its end.
+3. Hold it: move it, resize and turn it, then Rename, Share Audio…, Duplicate and Delete. Undo twice.
+4. Start a note and lock the iPad for a minute. Start another and swipe OwlLuna away, then open the notebook.
+5. Start Record Audio, then try + › Voice Note and tap a note.
+6. Play a note and ask Siri the time, then tap the note.
+7. With iCloud sync on and a second device showing its library, record a note of a minute and close the notebook.
+
+Expect: the label lands in the middle of the page already recording, its wave rising and falling with the voice and its time running, and the bar's record button shows the same time. A tap stops it and the wave of the whole note stays. A tap plays it, the next holds it and the next goes on, with the wave filling as it plays. The shared file is an `.m4a` with the note's name. In step 4 the first note runs its whole length; the second is on its page when the notebook opens, with a flat wave, and plays to the cut. In step 5 Voice Note is greyed out and a notice says a note can't play while a recording is being made. In step 6 the note shows as held where Siri stopped it, and the tap carries on. In step 7 the note plays on the second device as soon as the notebook shows it.
+
+A voice note has only been recorded with a stand-in that writes silence (`-fakeMicrophone`), so the microphone, the wave's levels, a locked iPad, Siri and a second device are untested.
 
 ## Study guide
 
@@ -507,10 +589,13 @@ Shortcuts, with three tabs and a keyboard (⌘F never reached the app in the iPa
 1. ⇧⌘], ⇧⌘[, ⌃Tab, ⇧⌃Tab, then ⌘W until one notebook is left, and ⌘W again.
 2. ⌘F, a word, ⌘G, ⇧⌘G, Esc. ⌘F in the library.
 3. Open a notebook and, without touching the screen, press ⌘Z, ⌘N and ⌘F.
+4. Press ⌘Z in a notebook, open another in a tab, and press ⌘W. Then ⌘W in Find, Focus Mode and Present.
 
 Expect: each works once. ⌘W closes tabs, never the window, then goes to the library. ⌘F opens the find bar, or the library's search. Step 3 needs no tap first.
 
 Dragging, with four tabs: drag tabs to the end and the middle with a finger, then a pointer. Hold a tab for Move Left, Move Right, Close Other Tabs and Open Beside. Drop one on the page. Visit the library, then restart the iPad. Expect tabs to land where dropped with no "+" badge or copy, the shown tab to stay shown, the page not to scroll or take the drop, and the order to survive the restart.
+
+In an iPad window, with two tabs: make the app a window, tile it, and fill the screen again. Expect the first tab beside the window's buttons in a window and at the margin in full screen.
 
 Two windows, in Split View and then Stage Manager:
 
@@ -528,7 +613,7 @@ Many tabs, on an Xcode build: open twelve heavy, PDF and photo notebooks as tabs
 
 Only checked in the simulator and in tests. Use a written notebook of several pages with two tabs open, and scroll to the lower half of page 3.
 
-1. Loop and hold round some ink so it selects, then Done. Press ⌘F, then Esc. On a PDF page choose Select PDF Text, then Done.
+1. Loop and hold round some ink so it selects, then Done. Press ⌘F, then Esc. On a PDF page choose Select PDF Text, then Done. Do it again with One Page at a Time, and in each of two notebooks one above the other.
 2. Turn the iPad to landscape and back, at 1× and pinched to 5×.
 3. Hold a tab for Open Beside, then drag the divider slowly, then quickly, as far as it goes both ways.
 4. With Stage Manager on, resize the window by its corner.
@@ -545,8 +630,12 @@ So far only checked with a stand-in window. Connect a display (mirroring, Stage 
 3. Hide and show the panel with Notes and Next Page. Tap Done.
 4. Present, then unplug and replug the display.
 5. With Stage Manager on, try step 1 again and write down what happens.
+6. ⋯ › Present › Whole Page. Without presenting, write a few lines with the Pencil, highlight, erase, undo, type in a text box and zoom in. Do the same with Page as I See It, scrolling from one page to the next.
+7. Switch to another notebook's tab, take a photo with Add › Take Photos…, then go back to the library.
+8. Lock the notebook, open it, then pull down Control Center and go to the Home Screen and back.
+9. Leave the iPad alone for longer than its Auto-Lock time.
 
-Expect: the display shows only the page, on black, centred, following zoom and lifted tape, with a smooth laser and fading tail. Notes, the next page and the clock stay on the iPad. After Done it mirrors again, and unplugging doesn't stop the presentation or crash.
+Expect: the display shows only the page, on black, centred, following zoom and lifted tape, with a smooth laser and fading tail. Notes, the next page and the clock stay on the iPad. After Done it mirrors again, and unplugging doesn't stop the presentation or crash. In step 6 each line follows the Pencil and doesn't blink as it lands, writing feels as quick as with no display, and Whole Page never zooms. The tabs and the camera don't show on the display, the library does. A locked notebook leaves it black until it is unlocked, and the iPad stays awake.
 
 ## One page at a time
 
@@ -571,6 +660,17 @@ Only checked in the simulator and in tests. A Shift-click and Escape have never 
 
 Expect: a tap ticks a page and never opens it. The selected pages travel as one stack with their count and land together, in their order, where the mustard rule shows. Move leaves them selected and the grid scrolls to them. Each action is one Undo, and deleting the page on show leaves the editor on the page that took its place. Shift-click ticks the whole run, and Escape stops selecting with the navigator still open. At large text every row has a box, and on an iPhone the foot bar shows symbols.
 
+## Menus, errors and Undo
+
+Only checked in tests, which press a button the way VoiceOver does and send the keys from inside the app. Neither VoiceOver nor a real keyboard has been tried.
+
+1. With VoiceOver on, choose another order from Sort, then New › New Folder… and Cancel. In a notebook choose ⋯ › Delete Page, then Cancel.
+2. Import PDF… a text file renamed to .pdf, and choose OK. Then a locked PDF, with a wrong password first.
+3. With a keyboard attached, delete a notebook, open one you haven't changed since, and press ⌘Z. Press it again with the page navigator open, and with "Delete this page?" on the screen. Go back to the library and press it there.
+4. On an iPhone with a keyboard, go back to the list of places, delete a folder and press ⌘Z. Then choose a place with the arrow keys and Return.
+
+Expect: each menu and notice closes, what you chose is done once, and VoiceOver goes on to what is in front. It says that the password didn't work. In the notebook ⌘Z leaves the deleted notebook alone, and in the library it brings it back, as it does the folder.
+
 ## Whiteboards
 
 A board has only been laid out at 5× in the simulator, never written on with a Pencil.
@@ -589,17 +689,17 @@ Expect: ink lands under the tip and is sharp at any distance, with no blank tile
 Only checked in the simulator, on an iPhone Duo (iOS 27.1 folded, iOS 27.2 folded and opened), an iPhone 17, an iPhone 17 Pro and an iPhone 18 Pro Max. Use an iPhone signed in to the same test Apple Account as the iPads, and an iPhone Duo if you can.
 
 1. Write with a finger. Scroll and pinch with two fingers, then rest the side of your hand on the page while writing.
-2. On a folded Duo, use the column on the right: change shelves from its tabs, make a notebook from New, and in the editor take each pen, the eraser and the lasso, Undo, Add and More. Tap the title and the page count at the top of the page. From Tools, turn the Ruler on and off, then pick Shapes and draw a rectangle from the column beside the rail.
-3. Unfold the Duo with a notebook open. Hold it sideways, zoom all the way out and scroll between pages with two fingers, then hold it upright and use Tools and Shapes from the band, then fold it again. Do the same in the library, choosing a folder from the tabs both ways.
+2. On a folded Duo, use the column on the right: change shelves from its tabs, make a notebook from New, and in the editor take each pen, the eraser and the lasso, Undo, Add and More. Tap the title and the page count at the top of the page. From Tools, turn the Ruler on and off, then pick Shapes and draw a rectangle from the column beside the rail. Turn the phone on its side, once each way, and scroll the column to every pen, the eraser, the lasso and Tools.
+3. Unfold the Duo with a notebook open. Hold it sideways, zoom all the way out and scroll between pages with two fingers, then hold it upright and use Tools and Shapes from the band, then fold it again. Do the same in the library, choosing a folder from the tabs both ways. Do it once more with Find open.
 4. In a notebook, add a whiteboard, open More › Whiteboard › Whiteboard Guide, tap Done and at once tap beside the closing sheet. Do it opened and folded.
 5. On another iPhone, go back from the shelf with the plate at the top left and choose the same place again. Turn the phone to landscape in the library and the editor.
 6. Write a page on the iPhone and let it sync to an iPad, then the other way. Open Settings and read the notes under iCloud, Recordings and Search.
 7. On a Duo with iOS 27.2 or later, write with an Apple Pencil (USB-C), then with a finger, then look at Settings › Input.
-8. On the smallest iPhone you have, ideally an iPhone SE or a mini, go through the library, a notebook, the tool tray, More and Settings, upright and on its side.
+8. On the smallest iPhone you have, ideally an iPhone SE or a mini, go through the library, a notebook, the tool tray, More and Settings, upright and on its side. Select a text box, open the zoom window, and on a fresh install read the tip on the first whiteboard.
 9. Look at the library's bar at the default text size, at the largest, and with the iPhone set to German. Tap Sort, Select and New each time.
 10. At each of those settings tap Select and choose notebooks, on the small iPhone and a folded Duo too. Use Favourite, Tags, Move, Lock, Export and Delete, upright and on its side. Tap the count and the paper between and beside the buttons, and with the library scrolled, the paper just under the search field.
 
-Expect: a finger draws from the first launch, two fingers never draw, and a resting hand makes no marks. On the small iPhone every control can be reached and nothing is cut off. The library's bar always has Sort, Select and New, with Shelf or List beside them or in Sort's menu as View As. While notebooks are selected, the count and all six actions stand on a strip at the foot of the screen with no "…" button, and the undo slip sits above it. A tap on the count, the strip's paper or the paper under the search field does nothing, and the strip's paper reaches the foot of the screen. After the Pencil's first stroke only the Pencil draws, and Draw With is back in Settings. Nothing in the column sits under the camera or the status bar, and menus open beside it. The Tools plate turns mustard while the Ruler, Shapes or Handwriting to Text is on, and the shapes stand beside the rail, or under the band upright. Unfolding keeps the page and shelf you were on. Opened, the editor's buttons and tools stand in the column on the right when sideways and in a row across the top when upright, with the title over the page and the Pages column beside it, and scrolling never freezes. Opened, the library has no sidebar: its tabs stand in the column when sideways and hang from the band when upright. The guide names the column or the band, and the notebook stays open after the tap beside its sheet. The same notebook opens on both devices with its pages and ink. Notes say iPhone, never iPad, and until a Pencil is used Settings has no Draw With, Double-Tap or Squeeze.
+Expect: a finger draws from the first launch, two fingers never draw, and a resting hand makes no marks. On the small iPhone every control can be reached and nothing is cut off. The library's bar always has Sort, Select and New, with Shelf or List beside them or in Sort's menu as View As. While notebooks are selected, the count and all six actions stand on a strip at the foot of the screen with no "…" button, and the undo slip sits above it. A tap on the count, the strip's paper or the paper under the search field does nothing, and the strip's paper reaches the foot of the screen. After the Pencil's first stroke only the Pencil draws, and Draw With is back in Settings. Nothing in the column sits under the camera or the status bar, and menus open beside it. With Find open, the keyboard stays through every turn and fold. The Tools plate turns mustard while the Ruler, Shapes or Handwriting to Text is on, and the shapes stand beside the rail, or under the band upright. Unfolding keeps the page and shelf you were on. Opened, the editor's buttons and tools stand in the column on the right when sideways and in a row across the top when upright, with the title over the page and the Pages column beside it, and scrolling never freezes. Opened, the library has no sidebar: its tabs stand in the column when sideways and hang from the band when upright. The guide names the column or the band, and the notebook stays open after the tap beside its sheet. The same notebook opens on both devices with its pages and ink. Notes say iPhone, never iPad, and until a Pencil is used Settings has no Draw With, Double-Tap or Squeeze.
 
 ## Mac
 

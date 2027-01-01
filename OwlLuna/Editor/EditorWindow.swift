@@ -22,6 +22,20 @@ final class EditorWindow {
     var beside: OpenNotebook?
     /// The notebook of the pane last touched. Keyboard shortcuts go to it.
     var active: UUID?
+    /// The notebooks with a sheet or a card open. It lies over the whole window, so no key reaches the notebook beside it either.
+    var sheets: Set<UUID> = []
+    /// The notebooks with the notice out that a close couldn't save. It lies over the whole window, its own notebook too.
+    var unsaved: Set<UUID> = []
+    /// Whether a card of the window's own lies over the editors, such as the one for a PDF from another app.
+    var isUnderCard: () -> Bool = { false }
+    /// What went wrong in the library: with a note, with the journal, or else on the shelf. It is told over the editors when they are open.
+    var quickNoteError: String?
+    var journalError: String?
+    var shelfError: String?
+    /// PDFs coming in on the shelf. A password one needs is asked for over the editors too, and what didn't come in is told there.
+    var shelfImport: PDFImportRun?
+    /// The screen the library is telling something over, while it does.
+    var toldOver: ObjectIdentifier?
     /// Where the first pane ends, as a fraction of the window.
     var split: CGFloat = 0.5
     /// The notebooks open in tabs, in the order of the tab bar. A notebook on its own is one tab, and shows no bar.
@@ -36,6 +50,14 @@ final class EditorWindow {
     /// Set while everything is being saved on the way back to the library: tabs can't be changed meanwhile.
     var isLeaving = false
     @ObservationIgnored var closing = EditorClosing.library
+    /// The editor on show closed with its notebook open to the person and saved: the only close a rating is asked for after.
+    @ObservationIgnored var closedSaved = false
+
+    /// Whether the close just made was such a one. Asked once, so a later close that says nothing isn't taken for it.
+    func takeClosedSaved() -> Bool {
+        defer { closedSaved = false }
+        return closedSaved
+    }
     /// The documents of the tabs looked at since the editor opened. They stay open while another tab is on show, so
     /// a tab comes back with its undo history; all are saved and closed on the way back to the library.
     @ObservationIgnored private(set) var documents: [UUID: NotebookDocument] = [:]
@@ -192,6 +214,9 @@ final class EditorWindow {
     func touched(_ id: UUID) {
         if beside != nil, active != id { active = id }
     }
+
+    /// Whether a sheet or a card that isn't the notebook's own lies over it: the window's, or one of the notebook beside it.
+    func isBehindSheet(_ id: UUID?) -> Bool { !unsaved.isEmpty || toldOver != nil || isUnderCard() || beside != nil && sheets.contains { $0 != id } }
 
     /// Whether a notebook's pane is the one being worked in: a double-tap or squeeze of the Pencil reaches both panes of a window.
     func isActive(_ id: UUID) -> Bool {

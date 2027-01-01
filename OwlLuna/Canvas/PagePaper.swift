@@ -110,7 +110,9 @@ final class PagePaperView: UIView {
         shown = wanted
         for (key, tile) in tiles {
             let current = key.density == density
-            if current ? !wanted.contains(column: key.column, row: key.row) : !tile.layer.frame.intersects(keep) { remove(key) }
+            // Pieces for a closer zoom that aren't drawn yet would only hold up the new ones.
+            let late = key.density > density && tile.work != nil
+            if current ? !wanted.contains(column: key.column, row: key.row) : late || !tile.layer.frame.intersects(keep) { remove(key) }
         }
         var missing: [(key: Key, pixels: CGRect, distance: CGFloat)] = []
         for row in wanted.rows {
@@ -173,9 +175,11 @@ final class PagePaperView: UIView {
     nonisolated static func image(of page: NotebookPage, assets: URL, unit: CGFloat, density: CGFloat, pixels: CGRect, night: Bool = false,
                                   items: Bool = false, links: LinkTitles? = nil) -> CGImage? {
         let width = Int(pixels.width), height = Int(pixels.height)
+        let deep = items && page.hasItems || PageRenderer.isPaperSeeThrough(page, assets: assets)
         let format = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: format)
+              let ctx = deep ? HalfFloats.context(width: width, height: height)
+                : CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: format)
         else { return nil }
         ctx.setFillColor(PageRenderer.paperColor(page.effectivePaperColor, night: page.turnsDark(night)).cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
@@ -183,6 +187,6 @@ final class PagePaperView: UIView {
         ctx.scaleBy(x: density, y: -density)
         PageRenderer.drawBackground(page, assets: assets, in: ctx, size: CGSize(width: page.size.width * unit, height: page.size.height * unit), items: items,
                                     links: links, night: night)
-        return ctx.makeImage()
+        return deep ? HalfFloats.image(from: ctx) : ctx.makeImage()
     }
 }

@@ -9,16 +9,30 @@ protocol EditorCanvasControlling: AnyObject {
     func setModalShowing(_ showing: Bool)
     /// Takes the keys back when something over a sheet has let them go.
     func reclaimKeys()
+    /// Whether a field or a text box is being typed in, here or in the notebook beside this one.
+    var isBeingTypedIn: Bool { get }
     func setDrawingPolicy(_ policy: PKCanvasViewDrawingPolicy)
     func fit(_ fit: PageFit)
+    /// Puts the pages at a zoom, 1 filling the width, with the middle of what shows of them kept there.
+    func zoom(to zoom: CGFloat)
+    func zoomLockDidChange()
     func setPresenting(_ presenting: Bool)
+    /// The notebook was covered by its lock, or uncovered.
+    func coverDidChange()
     func present(page index: Int)
     func setPageFlow(_ flow: PageFlow)
     func setLaserColor(_ color: LaserColor)
     func visibleCenter(ofPage index: Int) -> CGPoint?
     func visibleRect(ofPage index: Int) -> CGRect?
+    func isOnScreen(page index: Int) -> Bool
+    /// Whether a finger on the pages leaves a mark, rather than scrolling them.
+    var fingersDraw: Bool { get }
+    /// Whether the Pencil is on the pages, or was a moment ago: what rests on the tools then is the writing hand.
+    var pencilIsNear: Bool { get }
     func select(_ selection: ItemSelection?)
     func editText()
+    /// Puts down the text box being typed in, with the words typed so far.
+    func finishTyping()
     func beginCrop()
     func endCrop(keeping: Bool)
     func resetCrop()
@@ -42,10 +56,11 @@ protocol EditorCanvasControlling: AnyObject {
     func settleInkTint()
     /// Opens the card on the caught ink, as a tap on it does.
     func showInkMenu()
+    /// Calls `then` once the pages have drawn what the last steps taken together changed.
+    func whenStepsAreDrawn(_ then: @escaping () -> Void)
     func deleteInkSelection()
     func copyInkSelection()
     func cutInkSelection()
-    var canPasteInk: Bool { get }
     @discardableResult func pasteInk(at point: CGPoint?) -> Bool
     @discardableResult func pastePicture(at point: CGPoint, placing: PicturePlacing) -> Bool
     func selectedInk() -> [PKDrawing]
@@ -108,6 +123,10 @@ final class EditorSession {
     /// The picture, sticker, text box or link being arranged. The canvas owns it; it's mirrored here for the chrome.
     var selection: ItemSelection?
     var isEditingText = false
+    /// The notebook is behind its lock, so nothing of it is shown on a second screen either.
+    @ObservationIgnored var isCovered: Bool {
+        didSet { if isCovered != oldValue { canvas?.coverDidChange() } }
+    }
     /// What is kept of the selected picture while it is being cropped. The canvas owns it; it's mirrored here for the chrome.
     var crop: CGRect?
     /// The whiteboard that is open on its own, if one is. The canvas owns it; it's mirrored here for the chrome.
@@ -116,13 +135,25 @@ final class EditorSession {
     var inkIsLight = false
     /// The page being written on is light paper shown dark, where ink is light too.
     var paperIsNight = false
+    /// The pages' zoom in whole per cent, 100 when they fill the width. The canvas owns it; it's mirrored here for the chrome.
+    var zoomPercent: Int
+    /// Whether a pinch leaves the zoom as it is. Kept for the notebook on this device, with the zoom its pages are locked at.
+    private(set) var isZoomLocked: Bool
     /// How far the zoom window stands above the foot of the editor's safe area, for the tray to stand on it.
     var zoomPanelLift: CGFloat = 0
     /// How much of the editor's foot the type strip covers while a box is typed in, the keyboard under it included, for the canvas to keep the words clear of it.
     var typeStripHeight: CGFloat = 0
+    /// How much lower Find's bar reaches than it does in one row, for the canvas to keep what was found clear of it.
+    var findBarDrop: CGFloat = 0
+    /// Where Find says what was found, by the room its bar has.
+    var findPlace = Device.isPhone ? FindBarLayout.Place.field : .bar
+    /// How tall the board with Find's arrows is, for the canvas to keep what was found clear of it too.
+    var findStepsHeight: CGFloat = 0
     @ObservationIgnored private var sizeSteps: (run: UUID, last: ContinuousClock.Instant)?
     /// Where the ink dish is out, in the page view's points: at the Pencil's tip when it was squeezed. Nil while it is put away.
     var dish: CGPoint?
+    /// Undo being turned back and forward through many steps, while Undo or Redo is held and until the wheel is put away.
+    var undoTurn: UndoTurn?
     /// The words selected on a PDF page, while its text is being selected. The canvas owns the selection.
     var selectedText: String?
     /// The page a link was followed from, while the page it opened is still showing.
@@ -177,10 +208,16 @@ final class EditorSession {
     @ObservationIgnored var notebookTitles: [UUID: String]? {
         didSet { if notebookTitles != oldValue { canvas?.linksDidChange() } }
     }
-    /// Called when a touch lands on the pages, so a window showing two notebooks knows which one is being worked on.
+    /// Called when a touch lands on the pages or the bar starts something there, so a window showing two notebooks knows which one is being worked on.
     @ObservationIgnored var onTouchDown: (() -> Void)?
+    /// Called as the Pencil lands on the pages, for the tray to be put back if the writing hand has lifted it.
+    @ObservationIgnored var onPencilDown: (() -> Void)?
     /// Whether this is the pane being worked in: a double-tap of the Pencil reaches both panes of a window.
     @ObservationIgnored var isActivePane: () -> Bool = { true }
+    /// Whether a sheet or a card that isn't this notebook's own lies over it.
+    @ObservationIgnored var isBehindSheet: () -> Bool = { false }
+    /// Whether the window's tabs have gone with the bar of the first notebook, which can be the one beside this.
+    @ObservationIgnored var tabsAreAway: () -> Bool = { false }
     @ObservationIgnored var openURL: (URL) -> Void = { UIApplication.shared.open($0) }
     /// Opens another notebook, at a page if the link names one; the last value is the page the link sits on.
     @ObservationIgnored var openNotebook: ((UUID, UUID?, UUID) -> Void)?
@@ -194,6 +231,10 @@ final class EditorSession {
 
     init(document: NotebookDocument, initialPageID: UUID? = nil, initialPlace: EditorPlace? = nil) {
         self.document = document
+        isCovered = document.manifest.library.isLocked
+        let lockedZoom = ZoomLocks.zoom(for: document.id)
+        isZoomLocked = lockedZoom != nil
+        zoomPercent = lockedZoom.map { Int(($0 * 100).rounded()) } ?? 100
         recorder = NotebookRecorder(document: document)
         finder = NotebookFinder(document: document)
         let saved = document.manifest.library.currentPage
@@ -275,6 +316,7 @@ final class EditorSession {
         }
         if newMode != .writing, newMode != .focus { setZoomWindow(false) }
         mode = newMode
+        if newMode != .writing { onTouchDown?() }
         canvas?.setPresenting(newMode == .presenting)
         if newMode == .selecting { canvas?.setSelectingInk(true) }
         if newMode == .finding { canvas?.setFinding(true) }
@@ -289,7 +331,14 @@ final class EditorSession {
         if mode == .selecting { canvas?.catchInk(inside: outline) }
     }
 
-    // MARK: Zoom window
+    // MARK: Zoom
+
+    func setZoomLocked(_ locked: Bool) {
+        guard locked != isZoomLocked else { return }
+        isZoomLocked = locked
+        canvas?.zoomLockDidChange()
+        AccessibilityNotification.Announcement(locked ? String(localized: "Zoom locked at \(ZoomLevels.text(zoomPercent))") : String(localized: "Zoom unlocked")).post()
+    }
 
     func setZoomWindow(_ open: Bool) {
         guard open != isZoomWindowOpen, !open || (!document.isReadOnly && (mode == .writing || mode == .focus)) else { return }
@@ -459,6 +508,47 @@ final class EditorSession {
         }
     }
 
+    // MARK: Voice notes
+
+    /// Whether a voice note is being recorded.
+    var isRecordingNote: Bool { recorder.isRecording && recorder.pendingNote != nil }
+
+    /// Puts a voice note on the page being looked at, recording from the start, or stops the one being recorded.
+    func toggleVoiceNote() {
+        if isRecordingNote { return recorder.stopRecording() }
+        guard !document.isReadOnly, document.pages.indices.contains(currentPage) else { return }
+        guard !recorder.isRecording else {
+            recorder.errorMessage = String(localized: "A voice note can't be recorded while a recording is being made. Stop the recording first.")
+            return
+        }
+        canvas?.select(nil)
+        let note = VoiceNote(file: "", duration: 0)
+        let item = PageItem(content: .voice(note), center: spot(onPage: currentPage), size: VoiceNoteArt.size(for: note))
+        recorder.startVoiceNote(item, onPage: document.pages[currentPage].id)
+    }
+
+    /// A tap on a voice note: the one being recorded stops, any other plays, or waits where it is.
+    func tapVoiceNote(_ id: UUID) {
+        if recorder.pendingNote?.item.id == id {
+            if recorder.isRecording { recorder.stopRecording() }
+        } else if let item = document.pages.lazy.filter(\.hasItems).flatMap(\.items).first(where: { $0.id == id }) {
+            recorder.toggleNote(item)
+        }
+    }
+
+    /// Names the selected voice note, as one undo step. Its label is made as wide as the name needs, from where it begins.
+    func setVoiceNoteTitle(_ title: String) {
+        updateSelectedItem(actionName: String(localized: "Rename Voice Note")) { item in
+            guard var note = item.voice else { return }
+            note.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            item.content = .voice(note)
+            let scale = item.size.height / VoiceNoteArt.height
+            let grown = VoiceNoteArt.size(for: note).width * scale - item.size.width
+            item.center = CGPoint(x: item.center.x + grown / 2 * cos(item.rotation), y: item.center.y + grown / 2 * sin(item.rotation))
+            item.size.width += grown
+        }
+    }
+
     // MARK: Today's events
 
     /// Prints the day's events on the current page as a text box, which can then be moved, restyled or deleted.
@@ -517,18 +607,26 @@ final class EditorSession {
         let index = index ?? currentPage
         guard !document.isReadOnly, document.pages.indices.contains(index) else { return }
         let page = document.pages[index]
+        var item = PageItem(content: content, center: spot(onPage: index, at: point), size: size)
+        item.source = source
+        document.updateItems(onPage: page.id, actionName: actionName) { $0.append(item) }
+        // A picture can take a while to load, and by then the notebook beside this one may be typed in.
+        if canvas?.isBeingTypedIn != true { onTouchDown?() }
+        canvas?.select(ItemSelection(pageID: page.id, itemID: item.id))
+    }
+
+    /// Where a new item's middle goes on a page: where it was dropped, or the middle of what's showing of it.
+    private func spot(onPage index: Int, at point: CGPoint? = nil) -> CGPoint {
+        let page = document.pages[index]
         // A whiteboard is opened first, so the new thing lands in the part of it that is looked at.
         if page.isBoard { go(to: index, animated: false) }
         var centre = point ?? canvas?.visibleCenter(ofPage: index) ?? CGPoint(x: page.size.width / 2, y: page.size.height / 2)
-        // Never exactly on top of the last one placed.
-        let taken = page.items.map(\.center)
+        // Never exactly on top of the last one placed, nor of a voice note on its way onto the page.
+        let taken = page.items.map(\.center) + [recorder.pendingNote].compactMap { $0?.pageID == page.id ? $0?.item.center : nil }
         while taken.contains(where: { abs($0.x - centre.x) < 6 && abs($0.y - centre.y) < 6 }), centre.y + 28 < page.size.height {
             centre = CGPoint(x: min(centre.x + 28, page.size.width), y: centre.y + 28)
         }
-        var item = PageItem(content: content, center: centre, size: size)
-        item.source = source
-        document.updateItems(onPage: page.id, actionName: actionName) { $0.append(item) }
-        canvas?.select(ItemSelection(pageID: page.id, itemID: item.id))
+        return centre
     }
 
     /// Stores a picture in the notebook and places it on a page, sized to sit comfortably on it.
@@ -670,9 +768,23 @@ final class EditorSession {
     /// On a folded iPhone Duo the tools stand in the vertical bar, so the foot of the editor stays clear for the pages.
     var toolsInRail = false
 
-    /// The tool tray is at the foot of the editor while the page can be written on and nothing is being typed.
+    /// The edge whose lane the tools have to themselves, also while a mode or typing hides the tray. Nil at the foot, and with the tools put away.
+    func trayLane(at edge: TrayEdge) -> TrayEdge? {
+        edge != .bottom && showsTools && !toolsInRail && !document.isReadOnly && mode != .presenting ? edge : nil
+    }
+
+    /// How much lower a tray at the top stands while the bar is away: a drag from an iPad's top moves the window.
+    var trayDrop: CGFloat { mode == .writing || Device.isPhone ? 0 : 40 }
+
+    /// The tool tray is out while the page can be written on and nothing is being typed.
     var showsToolTray: Bool {
         showsTools && (mode == .writing || mode == .focus) && !document.isReadOnly && !isEditingText
+    }
+
+    /// The board with Find's arrows is out once something is found, and also says that nothing is where the field has no room to.
+    var showsFindSteps: Bool {
+        guard mode == .finding, findPlace != .bar, let answer = finder.answer else { return false }
+        return answer.count > 0 || findPlace == .board
     }
 
     /// The bar's Undo and Redo. While a box is typed in, its words are the text view's to undo.
@@ -690,6 +802,23 @@ final class EditorSession {
         canRedo = !held && document.undoManager.canRedo
         undoesStyle = canUndo && document.undoManager.undoActionName == String(localized: "Text Style")
         redoesStyle = canRedo && document.undoManager.redoActionName == String(localized: "Text Style")
+        undoTurn?.refresh()
+        if undoTurn?.isOver == true { undoTurn = nil }
+    }
+
+    /// Starts turning undo back and forward through many steps. A box being typed in keeps to its own undo.
+    func beginUndoTurn(by button: CGRect? = nil, beside: Bool = false) {
+        refreshUndoState()
+        guard undoTurn == nil, canTurnUndo else { return }
+        undoTurn = UndoTurn(session: self, button: button, isBeside: beside)
+    }
+
+    var canTurnUndo: Bool { undoTurn != nil || !document.isReadOnly && !isEditingText && (canUndo || canRedo) }
+
+    /// Steps taken together changed a page: it is brought up if it isn't the one on show.
+    func stepsChanged(_ page: UUID) {
+        guard let index = document.index(of: page), canvas?.isOnScreen(page: index) == false else { return }
+        go(to: index, animated: false)
     }
 
     /// Inserts after `index` (or at the end) and makes the new page current.
@@ -725,7 +854,20 @@ final class EditorSession {
     }
 
     func duplicatePage(at index: Int) async {
+        putDownTyping()
         if let position = await document.duplicatePage(at: index) { go(to: position) }
+    }
+
+    /// What is being typed on the page goes with it, for Undo to bring back.
+    func deletePage(_ id: UUID) {
+        putDownTyping()
+        document.removePages([id])
+    }
+
+    /// The words typed so far are an undo step before the one that follows.
+    private func putDownTyping() {
+        canvas?.finishTyping()
+        document.undoManager.endStep()
     }
 
     /// Inserts a whiteboard after `index` (or at the end) and opens it. It takes the colour of the page before it.

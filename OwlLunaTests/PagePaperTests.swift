@@ -90,6 +90,30 @@ final class PagePaperTests: XCTestCase {
         }
     }
 
+    /// On a slow PDF, pieces still waiting for a closer zoom would hold up the ones that now fill the page.
+    func testZoomingOutDropsPiecesNotDrawnYet() async {
+        let paper = PagePaperView(page: .template(.narrowRuled, color: .white, size: .letter), assets: FileManager.default.temporaryDirectory)
+        paper.fit(unit: 1, zoom: 1)
+        let whole = paper.bounds
+        func pixels(_ density: CGFloat) -> Int { Int((whole.width * density).rounded(.up)) * Int((whole.height * density).rounded(.up)) }
+        func draw() async {
+            await waitUntil { paper.isDrawn }
+            XCTAssertTrue(paper.isDrawn)
+        }
+        paper.show(near: whole, density: 4)
+        XCTAssertEqual(paper.pixelCount, pixels(4))
+        paper.show(near: whole, density: 2)
+        XCTAssertEqual(paper.pixelCount, pixels(2), "the finer pieces, none of them drawn, are dropped")
+        paper.show(near: whole, density: 4)
+        XCTAssertEqual(paper.pixelCount, pixels(2) + pixels(4), "zooming in, the few coarser ones still fill the page first")
+        await draw()
+        XCTAssertEqual(paper.pixelCount, pixels(4))
+        paper.show(near: whole, density: 2)
+        XCTAssertEqual(paper.pixelCount, pixels(2) + pixels(4), "drawn ones stay until the new ones are in")
+        await draw()
+        XCTAssertEqual(paper.pixelCount, pixels(2))
+    }
+
     private func layers(under layer: CALayer) -> [CALayer] {
         [layer] + (layer.sublayers ?? []).flatMap { layers(under: $0) }
     }
@@ -113,7 +137,7 @@ final class PagePaperTests: XCTestCase {
         controller.view.layoutIfNeeded()
 
         func drawn() async -> Bool {
-            for _ in 0..<100 where !controller.isPaperDrawn { await pause(0.05) }
+            await waitUntil { controller.isPaperDrawn }
             return controller.isPaperDrawn
         }
         let viewport = Int(834 * 1194 * window.screen.scale * window.screen.scale)

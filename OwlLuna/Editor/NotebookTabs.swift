@@ -36,9 +36,11 @@ struct TabStrip: View {
     @Namespace private var thumb
     @State private var dragging: UUID?
     @State private var dropTarget: UUID?
+    /// The end of the strip an iPad window's own buttons are over.
+    @State private var windowButtons = EdgeInsets()
 
-    /// With two notebooks side by side, the shortcuts belong to the tabs only while the first pane is the one being worked in.
-    private var takesShortcuts: Bool { window.active == nil || window.active == window.selected }
+    /// With two notebooks side by side, the shortcuts belong to the tabs only while the first pane is the one being worked in, and not behind a sheet of the other's.
+    private var takesShortcuts: Bool { (window.active == nil || window.active == window.selected) && !window.isBehindSheet(window.selected) }
 
     /// How the board slides to the tab on show, and how tabs change places.
     private var slide: Animation? { reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86) }
@@ -76,10 +78,17 @@ struct TabStrip: View {
         }
         .padding(.horizontal, Space.x4)
         .clearsTrafficLights()
+        .padding(windowButtons)
         .padding(.top, Space.x1)
         .padding(.bottom, Space.x2)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background { shortcuts }
+        .onGeometryChange(for: EdgeInsets.self) { [isPhone = Device.isPhone] proxy in
+            guard #available(iOS 26.0, *), !isPhone, !Device.isMac else { return EdgeInsets() }
+            // The corner without the buttons is only round, and the strip's margin clears that.
+            let start = proxy.containerCornerInsets.topLeading.width, end = proxy.containerCornerInsets.topTrailing.width
+            return EdgeInsets(top: 0, leading: start > end ? start : 0, bottom: 0, trailing: end > start ? end : 0)
+        } action: { windowButtons = $0 }
         .task(id: records.count) {
             let present = Set(records.map(\.id))
             if !present.isEmpty { window.keepTabs { present.contains($0) } }
@@ -136,7 +145,7 @@ struct TabStrip: View {
             provider.register(TabReference(id: id))
             return provider
         } preview: {
-            lifted(title, cloth: record?.cloth ?? .slate)
+            LiftedLabel(title: title, cloth: record?.cloth ?? .slate)
         }
         .onDrop(of: [.tabReference], delegate: TabDrop(tab: id, target: $dropTarget) { dragged in
             guard let destination = window.tabs.firstIndex(where: { $0.id == id }) else { return }
@@ -144,24 +153,6 @@ struct TabStrip: View {
         })
         .matchedGeometryEffect(id: id, in: thumb)
         .id(id)
-    }
-
-    /// A tab off the bar, while it is held or dragged: its label on a board of its own, as the tab on show has.
-    private func lifted(_ title: String, cloth: ClothColor) -> some View {
-        let shape = RoundedRectangle.plate
-        return HStack(spacing: Space.x2) {
-            SpineChip(cloth: cloth)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.ink)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, Space.x4)
-        .frame(minWidth: 72, maxWidth: 220, minHeight: 36)
-        .fixedSize()
-        .background(Color.board)
-        .contentShape(.dragPreview, shape)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     @ViewBuilder
@@ -223,7 +214,6 @@ struct TabStrip: View {
                 Button("Previous Tab") { window.step(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
                 Button("Next Tab") { window.step(1) }.keyboardShortcut(.tab, modifiers: .control)
                 Button("Previous Tab") { window.step(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
-                Button("Close Tab") { if let selected = window.selected { close(selected) } }.keyboardShortcut("w", modifiers: .command)
             }
             .hidden()
             .accessibilityHidden(true)

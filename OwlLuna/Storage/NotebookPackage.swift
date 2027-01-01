@@ -80,8 +80,9 @@ actor NotebookPackage {
     nonisolated func assetURL(_ file: String) -> URL { assetsDirectory.appending(path: file) }
     nonisolated func textURL(_ pageID: UUID) -> URL { textDirectory.appending(path: "\(pageID.uuidString).txt") }
     nonisolated func pictureTextURL(_ pageID: UUID) -> URL { textDirectory.appending(path: "\(pageID.uuidString).pictures.json") }
+    /// The 2 has every thumbnail drawn again: up to 1.0 one could be saved with another page's colours in it.
     nonisolated func thumbURL(_ pageID: UUID, key: String) -> URL {
-        thumbsDirectory.appending(path: "\(pageID.uuidString)-\(key).png")
+        thumbsDirectory.appending(path: "\(pageID.uuidString)-2-\(key).png")
     }
 
     // MARK: Create
@@ -441,7 +442,8 @@ actor NotebookPackage {
         return nil
     }
 
-    /// This device's cut-off recordings join the list, dated so the change syncs; another device's are left alone, as it may still be recording.
+    /// This device's cut-off recordings join the list, dated so the change syncs, and a cut-off voice note goes onto
+    /// its page; another device's are left alone, as it may still be recording.
     @concurrent
     nonisolated func adoptUnfinishedRecordings(_ load: ManifestLoad) async -> ManifestLoad {
         guard !load.manifest.unfinishedRecordings.isEmpty, !load.isReadOnly else { return load }
@@ -451,8 +453,14 @@ actor NotebookPackage {
         var load = load
         for entry in mine {
             guard var adopted = await finishRecording(entry) else { continue }
+            let note = adopted.notePlace
+            adopted.notePlace = nil
             adopted.createdAt = adopted.startedAt.addingTimeInterval(adopted.duration)
-            load.manifest.recordings.append(adopted)
+            if let note, let page = load.manifest.pages.firstIndex(where: { $0.id == note.pageID }) {
+                load.manifest.pages[page].items.append(note.finished(with: adopted))
+            } else {
+                load.manifest.recordings.append(adopted)
+            }
             load.adoptedRecordings.append(adopted)
         }
         load.manifest.unfinishedRecordings = others

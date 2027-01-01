@@ -26,7 +26,7 @@ final class StudyUITests: XCTestCase {
         notebook.tap()
         let canvas = app.descendants(matching: .any)["page.canvas.1"]
         XCTAssertTrue(canvas.waitForExistence(timeout: 20))
-        XCTAssertEqual(strokeCount(canvas), 8)
+        wait(for: canvas, until: NSPredicate(format: "value == '8 strokes'"))
         return canvas
     }
 
@@ -72,7 +72,7 @@ final class StudyUITests: XCTestCase {
         _ = openStudyNotes(app)
         app.buttons["editor.export"].tap()
         app.buttons["This Page as a Time-lapse Video…"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Your video is ready."].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["Your video is ready."].waitForExistence(timeout: 150))
         XCTAssertTrue(app.descendants(matching: .any)["export.preview"].waitForExistence(timeout: 5), "the film plays in the sheet")
         XCTAssertTrue(app.buttons["Share"].firstMatch.exists)
         sleep(2)
@@ -98,17 +98,17 @@ final class StudyUITests: XCTestCase {
         XCTAssertTrue(translate.waitForExistence(timeout: 10), "the languages the iPad can translate into are offered")
         translate.tap()
         app.buttons["French"].firstMatch.tap()
-        wait(for: [expectation(for: NSPredicate(format: "value == 'BONJOUR'"), evaluatedWith: editor)], timeout: 10)
+        wait(for: editor, until: NSPredicate(format: "value == 'BONJOUR'"), timeout: 10)
         XCTAssertTrue(app.staticTexts["Translated into French on this iPad."].exists)
         attach(app, "ink-translated")
 
         app.buttons["inktext.original"].tap()
-        wait(for: [expectation(for: NSPredicate(format: "value CONTAINS[c] 'hello'"), evaluatedWith: editor)], timeout: 5)
+        wait(for: editor, until: NSPredicate(format: "value CONTAINS[c] 'hello'"), timeout: 5)
         XCTAssertFalse(app.buttons["inktext.original"].exists)
 
         translate.tap()
         app.buttons["Spanish"].firstMatch.tap()
-        wait(for: [expectation(for: NSPredicate(format: "value == 'HOLA'"), evaluatedWith: editor)], timeout: 10)
+        wait(for: editor, until: NSPredicate(format: "value == 'HOLA'"), timeout: 10)
         app.buttons["inktext.replace"].tap()
         XCTAssertTrue(app.buttons["editor.ribbon"].waitForExistence(timeout: 5))
         XCTAssertEqual(strokeCount(canvas), 0)

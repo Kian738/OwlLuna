@@ -65,8 +65,8 @@ final class SyncTests: XCTestCase {
     }
 
     @discardableResult
-    private nonisolated(nonsending) func sync(_ root: StorageRoot, busy: Set<UUID> = []) async throws -> SyncReport {
-        try await LibrarySync.run(root: root, cloud: cloud, take: { !busy.contains($0) })
+    private nonisolated(nonsending) func sync(_ root: StorageRoot, busy: Set<UUID> = [], at now: Date = .now) async throws -> SyncReport {
+        try await LibrarySync.run(root: root, cloud: cloud, now: now, take: { !busy.contains($0) })
     }
 
     func testANotebookWrittenOnOneDeviceArrivesOnTheOther() async throws {
@@ -1501,15 +1501,11 @@ final class SyncTests: XCTestCase {
                 while !released.value { Thread.sleep(forTimeInterval: 0.005) }
             }
         }
-        func waitUntil(_ condition: () -> Bool) async throws {
-            let deadline = Date.now.addingTimeInterval(10)
-            while !condition(), Date.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        }
-        try await waitUntil { held.value }
+        await waitUntil(every: 0.005) { held.value }
         let device: StorageRoot = b, remote: CloudFolder = cloud
         let pulling = Task.detached { try await LibrarySync.run(root: device, cloud: remote) }
         func arriving() -> [String] { (try? fileManager.contentsOfDirectory(atPath: device.arriving.path(percentEncoded: false))) ?? [] }
-        try await waitUntil { arriving().count == 2 }
+        await waitUntil(every: 0.005) { arriving().count == 2 }
         let underWay = arriving().filter { $0 != leftOver.lastPathComponent }
         XCTAssertEqual(underWay.count, 1, "the pull has begun")
 
@@ -1551,7 +1547,12 @@ final class SyncTests: XCTestCase {
 
     // MARK: A manifest that arrives ahead of its ink
 
-    private enum Delivery: CaseIterable { case missing, stale, placeholder, asset }
+    private enum Delivery: CaseIterable {
+        case missing, stale, placeholder, asset, picture, voice
+
+        /// What arrives late is a file among the assets, not a page's ink.
+        var isAsset: Bool { self == .asset || self == .picture || self == .voice }
+    }
 
     /// A's writing as B's copy of the synced copy has it so far: A's new manifest, and not yet the file it was written after.
     /// Returns where that file belongs and what it holds once it comes.
@@ -1561,10 +1562,15 @@ final class SyncTests: XCTestCase {
         try await sync(b)
         let package = NotebookPackage(root: a, id: notes.id)
         var file = cloud.package(notes.id).appending(path: notes.pages[0].inkFile)
-        if delivery == .asset {
+        if delivery.isAsset {
             var manifest = try await package.readManifest().manifest
-            let name = try await package.writeAsset(Data([1, 2, 3]), ext: "png")
-            manifest.pages.append(NotebookPage(background: .image(file: name), paperColor: .white, size: PageSize.letter.points))
+            let name = try await package.writeAsset(Data([1, 2, 3]), ext: delivery == .voice ? "m4a" : "png")
+            if delivery == .asset {
+                manifest.pages.append(NotebookPage(background: .image(file: name), paperColor: .white, size: PageSize.letter.points))
+            } else {
+                let content: PageItem.Content = delivery == .voice ? .voice(VoiceNote(file: name, duration: 3)) : .image(file: name)
+                manifest.pages[0].items = [PageItem(content: content, center: CGPoint(x: 100, y: 100), size: CGSize(width: 40, height: 40))]
+            }
             manifest.modifiedAt = manifest.modifiedAt.addingTimeInterval(60)
             try await package.writeManifest(manifest)
             file = cloud.package(notes.id).appending(path: "assets/\(name)")
@@ -1575,7 +1581,7 @@ final class SyncTests: XCTestCase {
         let contents = try Data(contentsOf: file)
         try FileManager.default.removeItem(at: file)
         switch delivery {
-        case .missing, .asset: break
+        case .missing, .asset, .picture, .voice: break
         // Still the file B already has, date and all, as iCloud leaves it until the new one comes down.
         case .stale: try FileManager.default.copyItem(at: b.package(notes.id).appending(path: notes.pages[0].inkFile), to: file)
         case .placeholder: try Data().write(to: file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).icloud"))
@@ -1619,12 +1625,383 @@ final class SyncTests: XCTestCase {
             let later = try await sync(b)
             XCTAssertEqual(later.pulled, [notes.id], "\(title): a later pass brings it in once it has arrived")
             let arrived = try await pages(titled: title, on: b)
-            XCTAssertEqual(arrived, delivery == .asset ? [1, 0, 0] : [5, 0], title)
-            if delivery == .asset {
+            XCTAssertEqual(arrived, delivery == .asset ? [1, 0, 0] : delivery.isAsset ? [1, 0] : [5, 0], title)
+            if delivery.isAsset {
                 XCTAssertTrue(FileManager.default.fileExists(atPath: b.package(notes.id).appending(path: "assets/\(file.lastPathComponent)").path(percentEncoded: false)))
             }
             try await settled()
         }
+    }
+
+    /// A voice note or a picture put on the first page as the editor saves it. Returns where its file lies in a package.
+    private func place(voice: Bool, in id: UUID, on root: StorageRoot, after seconds: TimeInterval) async throws -> String {
+        let package = NotebookPackage(root: root, id: id)
+        var manifest = try await package.readManifest().manifest
+        let name = try await package.writeAsset(Data([1, 2, 3]), ext: voice ? "m4a" : "png")
+        let content: PageItem.Content = voice ? .voice(VoiceNote(file: name, duration: 3)) : .image(file: name)
+        manifest.pages[0].items = [PageItem(content: content, center: CGPoint(x: 100, y: 100), size: CGSize(width: 40, height: 40))]
+        manifest.modifiedAt = manifest.modifiedAt.addingTimeInterval(seconds)
+        try await package.writeManifest(manifest)
+        return "assets/\(name)"
+    }
+
+    private func has(_ file: String, in package: URL) -> Bool {
+        FileManager.default.fileExists(atPath: package.appending(path: file).path(percentEncoded: false))
+    }
+
+    func testAFileAnOlderVersionSentBackWithoutIsKeptWhereItStillIsAndPutBack() async throws {
+        for voice in [true, false] {
+            let title = voice ? "Voice" : "Picture"
+            let notes = try await makeNotebook(title, on: a)
+            let file = try await place(voice: voice, in: notes.id, on: a, after: 60)
+            try await sync(a)
+            try await sync(b)
+            // B took the notebook before the file had arrived, as 1.0.0 could, then wrote in it.
+            try FileManager.default.removeItem(at: b.package(notes.id).appending(path: file))
+            try await edit(notes.id, on: b, strokes: 4, after: 120)
+            try await sync(b)
+            XCTAssertTrue(has(file, in: cloud.package(notes.id)), "\(title): B's writing no longer goes over the synced copy without it")
+            // As 1.0.0 sent it.
+            try FileManager.default.removeItem(at: cloud.package(notes.id).appending(path: file))
+            let c = temporaryRoot(self)
+            let early = try await LibrarySync.run(root: c, cloud: cloud, take: { _ in true })
+            XCTAssertEqual(early.waiting, [notes.id], "\(title): a device that never had it waits")
+
+            let report = try await sync(a)
+            XCTAssertEqual(report.pulled, [notes.id], "\(title): A doesn't wait for a file it has")
+            XCTAssertTrue(has(file, in: a.package(notes.id)), "\(title): and keeps it")
+            let onA = try await pages(titled: title, on: a)
+            XCTAssertEqual(onA, [4, 0], title)
+            XCTAssertTrue(has(file, in: cloud.package(notes.id)), "\(title): and puts it back")
+            let later = try await LibrarySync.run(root: c, cloud: cloud, take: { _ in true })
+            XCTAssertEqual(later.pulled, [notes.id], "\(title): so the third device has the notebook, file and all")
+            XCTAssertTrue(has(file, in: c.package(notes.id)), title)
+            try await settled()
+        }
+    }
+
+    func testAFileAlreadyLostHereIsNotWaitedFor() async throws {
+        let notes = try await makeNotebook("Notes", on: a)
+        let picture = try await place(voice: false, in: notes.id, on: a, after: 60)
+        try await sync(a)
+        try await sync(b)
+        // As two devices on 1.0.0 could leave it: named by the notebook and nowhere to be had.
+        for package in [a.package(notes.id), b.package(notes.id), cloud.package(notes.id)] {
+            try FileManager.default.removeItem(at: package.appending(path: picture))
+        }
+
+        try await edit(notes.id, on: a, strokes: 6, after: 120)
+        try await sync(a)
+        let report = try await sync(b)
+        XCTAssertEqual(report.pulled, [notes.id], "what B was already without holds no writing back")
+        let onB = try await pages(titled: "Notes", on: b)
+        XCTAssertEqual(onB, [6, 0])
+        try await settled()
+
+        // A third device that still had it puts it back.
+        try Data([1, 2, 3]).write(to: cloud.package(notes.id).appending(path: picture))
+        let found = try await sync(b)
+        XCTAssertEqual(found.pulled, [notes.id], "B, which took the notebook without it, takes it once it is there")
+        XCTAssertTrue(has(picture, in: b.package(notes.id)))
+        XCTAssertEqual(SyncState.read(b).itemless, [])
+        let after = try await sync(b)
+        XCTAssertEqual(after, SyncReport())
+    }
+
+    func testAFileNameThatLeadsOutOfTheNotebookIsNeitherWaitedForNorPutAnywhere() async throws {
+        let notes = try await makeNotebook("Notes", on: a)
+        try await sync(a)
+        try await sync(b)
+        // A notebook made to name a file of the device's own, which is here and isn't in the synced copy.
+        let stray = "../../../sync-state.json"
+        let package = NotebookPackage(root: a, id: notes.id)
+        var manifest = try await package.readManifest().manifest
+        manifest.pages[0].items = [stray, "../nowhere.png"].map {
+            PageItem(content: .image(file: $0), center: CGPoint(x: 100, y: 100), size: CGSize(width: 40, height: 40))
+        }
+        manifest.modifiedAt = manifest.modifiedAt.addingTimeInterval(60)
+        try await package.writeManifest(manifest)
+        try await sync(a)
+
+        let report = try await sync(b)
+        XCTAssertEqual(report.pulled, [notes.id], "such a name holds nothing back")
+        let cloudRoot = cloud.package(notes.id).appending(path: "assets/\(stray)").standardizedFileURL
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cloudRoot.path(percentEncoded: false)), "and nothing of the device's is copied out beside the notebooks")
+        try await settled()
+    }
+
+    func testTheOlderVersionInAConflictIsKeptThoughTheSyncedCopyLostAFileOfIt() async throws {
+        let notes = try await makeNotebook("Notes", on: a)
+        let sound = try await place(voice: true, in: notes.id, on: a, after: 60)
+        try await sync(a)
+        try await sync(b)
+        // B took the notebook before the sound had arrived and sent its writing without, as 1.0.0 did.
+        try FileManager.default.removeItem(at: b.package(notes.id).appending(path: sound))
+        try await edit(notes.id, on: b, strokes: 4, after: 60)
+        try await sync(b)
+        try FileManager.default.removeItem(at: cloud.package(notes.id).appending(path: sound))
+        try await edit(notes.id, on: a, strokes: 7, after: 120)
+
+        let report = try await sync(a)
+        XCTAssertEqual(report.conflictCopies.count, 1, "the copy isn't left waiting for a file that is here")
+        XCTAssertEqual(report.pushed, [notes.id])
+        let onA = try await shelf(a)
+        XCTAssertEqual(onA, ["Notes": 7, "Notes (conflicted copy)": 4])
+        for id in a.packageIDs() { XCTAssertTrue(has(sound, in: a.package(id)), "both keep the sound") }
+        XCTAssertTrue(has(sound, in: cloud.package(notes.id)), "and A's writing takes it back to the synced copy")
+    }
+
+    func testAFileNobodyHasHoldsANotebookBackForADayAndNoLonger() async throws {
+        let day = LibrarySync.itemPatience
+        for voice in [true, false] {
+            let title = voice ? "Voice" : "Picture"
+            let notes = try await makeNotebook(title, on: a)
+            let file = try await place(voice: voice, in: notes.id, on: a, after: 60)
+            try await sync(a)
+            // As two devices on 1.0.0 could leave it: named by the notebook and nowhere to be had.
+            for package in [a.package(notes.id), cloud.package(notes.id)] {
+                try FileManager.default.removeItem(at: package.appending(path: file))
+            }
+            let start = Date.now
+            let first = try await sync(b, at: start)
+            XCTAssertEqual(first.waiting, [notes.id], "\(title): it may only be behind its notebook")
+            let since = try XCTUnwrap(SyncState.read(b).itemWaits[notes.id], title)
+            XCTAssertEqual(since.timeIntervalSince(start), 0, accuracy: 0.002, title)
+            let almost = try await sync(b, at: start.addingTimeInterval(day - 60))
+            XCTAssertEqual(almost.waiting, [notes.id], "\(title): so it is waited for the whole day")
+            XCTAssertEqual(SyncState.read(b).itemWaits[notes.id], since, "\(title): counted from the first pass that found it missing")
+
+            let after = try await sync(b, at: start.addingTimeInterval(day + 60))
+            XCTAssertEqual(after.pulled, [notes.id], "\(title): then the notebook comes without it")
+            XCTAssertEqual(after.waiting, [], title)
+            let onB = try await pages(titled: title, on: b)
+            XCTAssertEqual(onB, [1, 0], title)
+            XCTAssertFalse(has(file, in: b.package(notes.id)), title)
+            XCTAssertNil(SyncState.read(b).itemWaits[notes.id], "\(title): and nothing is counted any more")
+            XCTAssertTrue(SyncState.read(b).itemless.contains(notes.id), "\(title): but it is remembered as being without one")
+
+            try await edit(notes.id, on: a, strokes: 5, after: 120)
+            try await sync(a)
+            let next = try await sync(b, at: start.addingTimeInterval(day + 120))
+            XCTAssertEqual(next.pulled, [notes.id], "\(title): what is written after isn't held back for it again")
+            try await settled()
+
+            // It was only behind, on a device that was away for longer than the day.
+            try Data([1, 2, 3]).write(to: cloud.package(notes.id).appending(path: file))
+            // A page was drawn without it meanwhile.
+            let kept = NotebookPackage(root: b, id: notes.id), read = Date.now.addingTimeInterval(-3600)
+            try await kept.writeThumbnail(Data([1]), pageID: notes.pages[0].id, key: "without")
+            try FileManager.default.setAttributes([.modificationDate: read], ofItemAtPath: kept.manifestURL.path(percentEncoded: false))
+            let found = try await sync(b, at: start.addingTimeInterval(day + 180))
+            XCTAssertEqual(found.pulled, [notes.id], "\(title): it is taken as soon as it is there")
+            XCTAssertTrue(has(file, in: b.package(notes.id)), title)
+            XCTAssertFalse(has("thumbs", in: b.package(notes.id)), "\(title): what was drawn without it goes")
+            let date = try XCTUnwrap(LibraryIndex.manifestDate(ofPackage: b.package(notes.id)), title)
+            XCTAssertGreaterThan(date, read, "\(title): and the library reads the notebook again, as after a pull")
+            XCTAssertLessThan(date.timeIntervalSince(read), 1, "\(title): its date moves on a moment only, so ink a crash left behind stays the newer")
+            XCTAssertFalse(SyncState.read(b).itemless.contains(notes.id), title)
+            let quiet = try await sync(b)
+            XCTAssertEqual(quiet, SyncReport(), title)
+        }
+    }
+
+    func testAPassThatStoppedRightAfterTakingALateFileIsFinishedByTheNext() async throws {
+        let notes = try await makeNotebook("Trip", on: a)
+        let file = try await place(voice: false, in: notes.id, on: a, after: 60)
+        try await sync(a)
+        for package in [a.package(notes.id), cloud.package(notes.id)] {
+            try FileManager.default.removeItem(at: package.appending(path: file))
+        }
+        let start = Date.now
+        try await sync(b, at: start)
+        try await sync(b, at: start.addingTimeInterval(LibrarySync.itemPatience + 60))
+        XCTAssertTrue(SyncState.read(b).itemless.contains(notes.id))
+
+        // The file was copied in, and the app stopped before what was drawn without it was taken away.
+        let package = NotebookPackage(root: b, id: notes.id), orphan = UUID(), read = Date.now.addingTimeInterval(-3600)
+        try FileManager.default.createDirectory(at: package.assetsDirectory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: b.package(notes.id).appending(path: file))
+        try await package.writeThumbnail(Data([1]), pageID: notes.pages[0].id, key: "without")
+        // A page whose ink a crash left out of the manifest is newer than it.
+        try PKDrawing().dataRepresentation().write(to: package.inkURL(orphan))
+        try FileManager.default.setAttributes([.modificationDate: read], ofItemAtPath: package.manifestURL.path(percentEncoded: false))
+        try FileManager.default.setAttributes([.modificationDate: read.addingTimeInterval(5)], ofItemAtPath: package.inkURL(orphan).path(percentEncoded: false))
+
+        let next = try await sync(b, at: start.addingTimeInterval(LibrarySync.itemPatience + 120))
+        XCTAssertEqual(next, SyncReport(), "nothing came in this pass, so nothing is said to have")
+        XCTAssertFalse(has("thumbs", in: b.package(notes.id)), "what was drawn without the file goes")
+        XCTAssertGreaterThan(try XCTUnwrap(LibraryIndex.manifestDate(ofPackage: b.package(notes.id))), read, "and the library reads the notebook again")
+        XCTAssertFalse(SyncState.read(b).itemless.contains(notes.id))
+        let recovered = try await package.readManifest().recoveredPageIDs
+        XCTAssertEqual(recovered, [orphan], "the page a crash left out is still found")
+    }
+
+    func testAFileThatComesEndsTheCountAndTheNextOneIsWaitedForAfresh() async throws {
+        let day = LibrarySync.itemPatience
+        let notes = try await makeNotebook("Notes", on: a)
+        let picture = try await place(voice: false, in: notes.id, on: a, after: 60)
+        try await sync(a)
+        let behind = cloud.package(notes.id).appending(path: picture), contents = try Data(contentsOf: behind)
+        try FileManager.default.removeItem(at: behind)
+        let start = Date.now
+        try await sync(b, at: start)
+        XCTAssertNotNil(SyncState.read(b).itemWaits[notes.id])
+        try arrive(contents, at: behind)
+        let report = try await sync(b, at: start.addingTimeInterval(3600))
+        XCTAssertEqual(report.pulled, [notes.id])
+        XCTAssertTrue(has(picture, in: b.package(notes.id)))
+        XCTAssertNil(SyncState.read(b).itemWaits[notes.id], "the count ends with the wait")
+        XCTAssertEqual(SyncState.read(b).itemless, [], "and the notebook is without nothing")
+
+        // Days later a voice note is put in, and its sound is behind its notebook too.
+        let sound = try await place(voice: true, in: notes.id, on: a, after: 120)
+        try await sync(a)
+        try FileManager.default.removeItem(at: cloud.package(notes.id).appending(path: sound))
+        let later = start.addingTimeInterval(3 * day)
+        let held = try await sync(b, at: later)
+        XCTAssertEqual(held.waiting, [notes.id], "it has a day of its own, whatever was counted before")
+        let since = try XCTUnwrap(SyncState.read(b).itemWaits[notes.id])
+        XCTAssertEqual(since.timeIntervalSince(later), 0, accuracy: 0.002)
+    }
+
+    func testAConflictWithAVersionThatLacksAFileSendsNothingOverIt() async throws {
+        for aWritesLater in [true, false] {
+            let title = aWritesLater ? "Later" : "Earlier", copyTitle = "\(title) (conflicted copy)"
+            let notes = try await makeNotebook(title, on: a)
+            try await sync(a)
+            try await sync(b)
+            // B put a voice note in, and its sound isn't in the synced copy.
+            let sound = try await place(voice: true, in: notes.id, on: b, after: 60)
+            try await sync(b)
+            let synced = cloud.package(notes.id).appending(path: sound), contents = try Data(contentsOf: synced)
+            try FileManager.default.removeItem(at: synced)
+            try await edit(notes.id, on: a, strokes: 7, after: aWritesLater ? 120 : 30)
+            let theirs = try XCTUnwrap(LibrarySync.stamp(ofPackage: cloud.package(notes.id)))
+
+            let start = Date.now, day = LibrarySync.itemPatience
+            let early = try await sync(a, at: start)
+            XCTAssertEqual(early.waiting, [notes.id], title)
+            XCTAssertEqual(early.conflictCopies, [], "\(title): no copy is made while the sound may be right behind")
+            let late = try await sync(a, at: start.addingTimeInterval(day + 60))
+            XCTAssertEqual(late.pushed, [], "\(title): nothing is sent over a version whose sound may still come")
+            XCTAssertEqual(LibrarySync.stamp(ofPackage: cloud.package(notes.id)), theirs, title)
+            if aWritesLater {
+                XCTAssertEqual(late.waiting, [notes.id], "A's, the newer, goes on waiting")
+                XCTAssertEqual(late.conflictCopies, [], "and isn't made the copy, which is always the older")
+                // B's device had only been away: the sound comes, and the two are kept the usual way.
+                try contents.write(to: synced)
+                let found = try await sync(a, at: start.addingTimeInterval(day + 120))
+                XCTAssertEqual(found.pushed, [notes.id])
+                let copy = try XCTUnwrap(found.conflictCopies.first)
+                XCTAssertTrue(has(sound, in: a.package(copy)), "B's version is kept whole")
+                let onA = try await shelf(a)
+                XCTAssertEqual(onA[title], 7)
+                XCTAssertEqual(onA[copyTitle], 1)
+            } else {
+                XCTAssertEqual(late.conflictCopies.count, 1, "B's, the newer, comes in without it, and A's is the copy")
+                XCTAssertEqual(late.pulled, [notes.id])
+                let onA = try await shelf(a)
+                XCTAssertEqual(onA[title], 1)
+                XCTAssertEqual(onA[copyTitle], 7)
+                try contents.write(to: synced)
+                let found = try await sync(a, at: start.addingTimeInterval(day + 120))
+                XCTAssertEqual(found.pulled, [notes.id], "and the sound is taken once it is there")
+                XCTAssertTrue(has(sound, in: a.package(notes.id)))
+            }
+            XCTAssertNil(SyncState.read(a).itemWaits[notes.id], title)
+            try await sync(a)
+            let quiet = try await sync(a)
+            XCTAssertEqual(quiet, SyncReport(), title)
+        }
+    }
+
+    func testAFileAnOlderVersionLeftADeviceWithoutIsTakenOnceThisOneRuns() async throws {
+        let notes = try await makeNotebook("Notes", on: a)
+        let picture = try await place(voice: false, in: notes.id, on: a, after: 60)
+        try await sync(a)
+        try await sync(b)
+        // B on 1.0.0 took the notebook before its picture had come, and kept no note of that. iCloud has it since.
+        try FileManager.default.removeItem(at: b.package(notes.id).appending(path: picture))
+        var state = SyncState.read(b)
+        state.itemsChecked = false
+        try state.write(b)
+
+        let report = try await sync(b)
+        XCTAssertEqual(report.pulled, [notes.id])
+        XCTAssertTrue(has(picture, in: b.package(notes.id)))
+        XCTAssertTrue(SyncState.read(b).itemsChecked, "the notebooks are looked through once")
+        XCTAssertEqual(SyncState.read(b).itemless, [])
+        try await settled()
+    }
+
+    func testAFileThisDeviceHoldsIsPutBackWhileAnotherIsWaitedFor() async throws {
+        let notes = try await makeNotebook("Notes", on: a)
+        let picture = try await place(voice: false, in: notes.id, on: a, after: 60)
+        try await sync(a)
+        try await sync(b)
+        // B adds a voice note. Then both files go from the synced copy, as devices on 1.0.0 could leave it.
+        let package = NotebookPackage(root: b, id: notes.id)
+        let name = try await package.writeAsset(Data([4, 5, 6]), ext: "m4a")
+        _ = try await package.updateManifest {
+            $0.pages[0].items.append(PageItem(content: .voice(VoiceNote(file: name, duration: 3)), center: CGPoint(x: 200, y: 100), size: CGSize(width: 40, height: 40)))
+            $0.modifiedAt = $0.modifiedAt.addingTimeInterval(120)
+        }
+        try await sync(b)
+        for file in [picture, "assets/\(name)"] { try FileManager.default.removeItem(at: cloud.package(notes.id).appending(path: file)) }
+
+        let report = try await sync(a)
+        XCTAssertEqual(report.waiting, [notes.id], "A waits for the sound")
+        XCTAssertTrue(has(picture, in: cloud.package(notes.id)), "and puts the picture back meanwhile, for the devices waiting for that")
+    }
+
+    func testNothingIsKeptForANotebookThatIsNowhere() async throws {
+        let notes = try await makeNotebook("Notes", on: a)
+        try await sync(a)
+        var state = SyncState.read(a)
+        state.holdForItems(UUID(), at: .now)
+        state.itemless = [UUID(), notes.id]
+        try state.write(a)
+        try await sync(a)
+        XCTAssertEqual(SyncState.read(a).itemWaits, [:])
+        XCTAssertEqual(SyncState.read(a).itemless, [], "nor for one that is without nothing")
+    }
+
+    func testTheCountForAMissingFileStartsOnceAndIsKeptOnTheDevice() throws {
+        let id = UUID(), other = UUID(), start = Date(timeIntervalSince1970: 1_800_000_000), day = LibrarySync.itemPatience
+        var state = SyncState()
+        XCTAssertTrue(state.waitsForItems(of: id, at: start), "nothing is counted yet")
+        state.holdForItems(id, at: start)
+        state.holdForItems(id, at: start.addingTimeInterval(600))
+        XCTAssertEqual(state.itemWaits[id], start, "a later pass doesn't start it again")
+        XCTAssertTrue(state.waitsForItems(of: id, at: start.addingTimeInterval(day - 1)))
+        XCTAssertFalse(state.waitsForItems(of: id, at: start.addingTimeInterval(day)))
+        XCTAssertTrue(state.waitsForItems(of: other, at: start.addingTimeInterval(day)), "each notebook has its own")
+
+        try state.write(a)
+        XCTAssertEqual(SyncState.read(a).itemWaits, [id: start], "it outlasts the app")
+        // The clock was set back since: a count can't have begun after now.
+        state.holdForItems(id, at: start.addingTimeInterval(-3600))
+        XCTAssertEqual(state.itemWaits[id], start.addingTimeInterval(-3600))
+
+        state.took(id, lacking: true)
+        XCTAssertNil(state.itemWaits[id], "a notebook taken is held back no longer")
+        try state.write(a)
+        XCTAssertEqual(SyncState.read(a).itemless, [id], "and what it was taken without is looked for after a relaunch too")
+        state.holdForItems(other, at: start)
+        state.itemsChecked = true
+        state.startAgain()
+        XCTAssertEqual(state.itemless, [id], "and with a synced copy it has agreed nothing with yet")
+        XCTAssertTrue(state.itemsChecked)
+        XCTAssertEqual(state.itemWaits, [:])
+        state.itemsChecked = false
+        state.took(id, lacking: false)
+        XCTAssertEqual(state.itemless, [])
+        state.holdForItems(id, at: start)
+        state.took(other, lacking: true)
+        state.forget(id)
+        state.forget(other)
+        try state.write(a)
+        XCTAssertEqual(SyncState.read(a), SyncState(), "both go with their notebook")
     }
 
     func testAPageThatHasNotArrivedIsNeverSentBackOverTheWritingItMissed() async throws {

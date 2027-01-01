@@ -39,12 +39,16 @@ final class NotebookDocument {
     @ObservationIgnored let undoManager = DocumentUndoManager()
     /// The run the newest undo step belongs to, and how many steps had been taken when it was.
     @ObservationIgnored private var lastRun: (id: UUID, page: UUID, step: Int)?
+    /// What the steps being taken together have changed so far. Nil while none are.
+    @ObservationIgnored private var stepRun: StepRun?
     @ObservationIgnored private var heaviestEditedPage = 0
     @ObservationIgnored weak var inkObserver: InkObserver?
     /// The editor's recorder, so closing a window can stop a recording before the last save.
     @ObservationIgnored weak var recorder: NotebookRecorder?
     /// Called after any change to the page list or a page's appearance, including undo and redo.
     @ObservationIgnored var onStructureChange: (() -> Void)?
+    /// Called after any change to a page's ink, including undo and redo.
+    @ObservationIgnored var onInkChange: ((UUID) -> Void)?
     /// Called after a save that changed what the library shows while the notebook is open (title, pages,
     /// cover, favourite, trash, folder, tags). Ink-only saves skip it; closing the editor indexes everything.
     @ObservationIgnored var onSaved: ((NotebookManifest) -> Void)?
@@ -83,6 +87,13 @@ final class NotebookDocument {
         var version = 0
         var savedVersion = 0
         var isDirty: Bool { version != savedVersion }
+    }
+
+    private struct StepRun {
+        var inked: [UUID] = []
+        var restructured = false
+        /// The page the latest step to change one changed.
+        var page: UUID?
     }
 
     private struct Load {
@@ -183,6 +194,9 @@ final class NotebookDocument {
     func loadedInk(_ pageID: UUID) -> PKDrawing? {
         inks[pageID]?.drawing
     }
+
+    /// Counts the changes to a page's ink while it is in memory.
+    func inkVersion(_ pageID: UUID) -> Int { inks[pageID]?.version ?? 0 }
 
     /// Loads a page's ink off the main thread. Damaged files are quarantined and the page starts empty.
     func ink(_ pageID: UUID) async -> PKDrawing {
@@ -300,6 +314,7 @@ final class NotebookDocument {
         ink.version &+= 1
         inks[pageID] = ink
         touch(pageID)
+        if stepRun == nil { onInkChange?(pageID) }
     }
 
     /// Ink edits date the notebook when they're saved, without touching the observed manifest on every stroke.
@@ -319,6 +334,12 @@ final class NotebookDocument {
     /// Replaces a page's ink from the model side and tells a live canvas to show it. The copy matters: given an
     /// earlier version of a drawing it has seen, PencilKit brings the later strokes back with the next stroke.
     func replaceInk(_ pageID: UUID, with drawing: PKDrawing) {
+        if stepRun != nil {
+            setInk(pageID, drawing)
+            stepRun?.page = pageID
+            if stepRun?.inked.contains(pageID) == false { stepRun?.inked.append(pageID) }
+            return
+        }
         setInk(pageID, PKDrawing(strokes: drawing.strokes))
         inkObserver?.document(self, didReplaceInkOf: pageID)
         inkChanged()
@@ -328,19 +349,55 @@ final class NotebookDocument {
     /// its ink in memory; one that hasn't leaves the whole change undone.
     @discardableResult
     func updateInk(_ changes: [UUID: PKDrawing], actionName: String) -> Bool {
-        guard !isReadOnly, !changes.isEmpty, changes.keys.allSatisfy({ inks[$0] != nil && index(of: $0) != nil }) else { return false }
-        applyInk(changes, actionName: actionName)
+        let before = inks.filter { changes[$0.key] != nil }.mapValues(\.drawing)
+        guard !isReadOnly, !changes.isEmpty, before.count == changes.count, changes.keys.allSatisfy({ index(of: $0) != nil }) else { return false }
+        applyInk(changes, replacing: before, actionName: actionName)
         return true
     }
 
-    private func applyInk(_ changes: [UUID: PKDrawing], actionName: String) {
-        var before: [UUID: PKDrawing] = [:]
-        for (pageID, drawing) in changes {
-            before[pageID] = inks[pageID]?.drawing ?? PKDrawing()
-            replaceInk(pageID, with: drawing)
-        }
-        undoManager.registerUndo(withTarget: self) { $0.applyInk(before, actionName: actionName) }
+    /// The step carries both sides, since the ink may be out of memory by the time it is undone or redone.
+    private func applyInk(_ changes: [UUID: PKDrawing], replacing before: [UUID: PKDrawing], actionName: String) {
+        for (pageID, drawing) in changes { replaceInk(pageID, with: drawing) }
+        undoManager.registerUndo(withTarget: self) { $0.applyInk(before, replacing: changes, actionName: actionName) }
         undoManager.setActionName(actionName)
+    }
+
+    // MARK: Many steps at once
+
+    /// Undoes steps, or redoes them where `count` is above zero, and only then tells the canvas and starts a save, so a
+    /// page is drawn once however many are taken. Returns the page the last of them changed, if they changed one.
+    @discardableResult
+    func takeSteps(_ count: Int) -> UUID? {
+        guard !isReadOnly, count != 0, stepRun == nil else { return nil }
+        stepRun = StepRun()
+        for _ in 0..<abs(count) {
+            guard count < 0 ? undoManager.canUndo : undoManager.canRedo else { break }
+            if count < 0 { undoManager.undo() } else { undoManager.redo() }
+        }
+        showSteps()
+        defer { stepRun = nil }
+        return stepRun?.page
+    }
+
+    /// Whether a page's ink is being replaced by steps taken together.
+    var isTakingSteps: Bool { stepRun != nil }
+
+    /// Tells the canvas what the steps taken so far have changed. A step that looks at the canvas calls this first.
+    func showSteps() {
+        guard let run = stepRun else { return }
+        stepRun?.inked = []
+        stepRun?.restructured = false
+        // Without their history, as `replaceInk` hands them over, and before a page laid out again takes its ink.
+        for pageID in run.inked {
+            guard let drawing = inks[pageID]?.drawing else { continue }
+            inks[pageID]?.drawing = PKDrawing(strokes: drawing.strokes)
+        }
+        if run.restructured { tellStructure() }
+        for pageID in run.inked where inks[pageID] != nil {
+            onInkChange?(pageID)
+            inkObserver?.document(self, didReplaceInkOf: pageID)
+        }
+        if !run.inked.isEmpty { inkChanged() }
     }
 
     // MARK: Pages
@@ -372,6 +429,9 @@ final class NotebookDocument {
         let ids = Set(removed.map(\.page.id))
         manifest.pages.removeAll { ids.contains($0.id) }
         if let placeholder, manifest.pages.isEmpty { manifest.pages = [placeholder] }
+        if let offset = removed.first?.offset, !manifest.pages.isEmpty {
+            stepRun?.page = manifest.pages[min(offset, manifest.pages.count - 1)].id
+        }
         structureChanged()
         undoManager.registerUndo(withTarget: self) { document in
             document.undoRemoval(removed, placeholder: placeholder, actionName: actionName)
@@ -384,6 +444,7 @@ final class NotebookDocument {
         for (offset, page) in removed {
             manifest.pages.insert(page, at: min(offset, manifest.pages.count))
         }
+        stepRun?.page = removed.first?.page.id
         structureChanged()
         undoManager.registerUndo(withTarget: self) { document in
             document.applyRemoval(removed, placeholder: placeholder, actionName: actionName)
@@ -395,6 +456,7 @@ final class NotebookDocument {
         guard !isReadOnly, manifest.pages.indices.contains(source), manifest.pages.indices.contains(destination), source != destination else { return }
         let page = manifest.pages.remove(at: source)
         manifest.pages.insert(page, at: destination)
+        stepRun?.page = page.id
         structureChanged()
         undoManager.registerUndo(withTarget: self) { $0.movePage(from: destination, to: source) }
         undoManager.setActionName(String(localized: "Move Page"))
@@ -561,6 +623,7 @@ final class NotebookDocument {
             let current = document.manifest.pages[index]
             document.manifest.pages[index] = page
             document.manifest.pages[index].inkHash = current.inkHash
+            document.stepRun?.page = page.id
             document.structureChanged()
             document.registerPageRestore(current, actionName: actionName)
         }
@@ -625,6 +688,30 @@ final class NotebookDocument {
             if let finished { manifest.recordings.append(finished) }
             structureChanged()
         }
+    }
+
+    /// A voice note's audio is finished and the note put on its page, as one undo step; closing waits for that. With
+    /// its page gone meanwhile it joins the recordings, so what was said is kept.
+    func finishVoiceNote(_ recording: RecordingEntry, as note: PendingVoiceNote, then done: @escaping @MainActor () -> Void = {}) {
+        guard !isReadOnly else { return done() }
+        let package = package
+        perform { [self] in
+            var finished = await package.finishRecording(recording, keepingUnreadable: true)
+            finished?.notePlace = nil
+            manifest.unfinishedRecordings.removeAll { $0.id == recording.id }
+            if let finished, index(of: note.pageID) != nil {
+                updateItems(onPage: note.pageID, actionName: String(localized: "Add Voice Note")) { $0.append(note.finished(with: finished)) }
+            } else {
+                if let finished { manifest.recordings.append(finished) }
+                structureChanged()
+            }
+            done()
+        }
+    }
+
+    /// Whether any page still has the item.
+    func holdsItem(_ id: UUID) -> Bool {
+        manifest.pages.contains { $0.hasItems && $0.items.contains { $0.id == id } }
     }
 
     func noteRecordingStopped(_ message: String) {
@@ -746,8 +833,13 @@ final class NotebookDocument {
     private func structureChanged() {
         manifestVersion += 1
         manifest.modifiedAt = .now
+        if stepRun != nil { stepRun?.restructured = true } else { tellStructure() }
+    }
+
+    private func tellStructure() {
         scheduleSave()
         onStructureChange?()
+        recorder?.pagesChanged()
     }
 
     // MARK: Work in flight
@@ -912,8 +1004,10 @@ final class NotebookDocument {
     }
 
     /// Removes files of pages that are gone for good. Call after a successful flush when the editor closes.
+    /// The undo steps go too: one could bring a page back without its ink.
     func collectGarbage() async {
         guard !hasUnsavedChanges, !isReadOnly, !isSetAside else { return }
+        undoManager.removeAllActions()
         await package.collectGarbage(keeping: manifest)
     }
 }

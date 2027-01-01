@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 
 const repo = 'https://github.com/owaisazmal/OwlLuna'
+/** OwlLuna's Apple ID on the App Store. Empty until the app is published. */
+const appStoreId = '6821751487'
 
 export const site = {
   name: 'OwlLuna',
@@ -16,12 +18,13 @@ export const site = {
   contributing: `${repo}/blob/main/CONTRIBUTING.md`,
   security: `${repo}/blob/main/SECURITY.md`,
   author: { name: 'Owais Khan', url: 'https://github.com/owaisazmal' },
-  /** Who designed the owl of the app's icon. */
+  /** Who designed the first OwlLuna owl, which the app icon's is drawn from. */
   logoDesigner: { name: 'Safiya Sulaiman', url: 'https://www.linkedin.com/in/safiya-sulaiman-53920932a/' },
   /** The years in the footer's copyright line, as in LICENSE. */
   since: '2024–2026',
   /** The App Store page, once the app is published. Empty until then. */
-  appStoreUrl: '',
+  appStoreUrl: appStoreId ? `https://apps.apple.com/app/id${appStoreId}` : '',
+  appStoreId,
   /** The public TestFlight beta, offered while `appStoreUrl` is empty. */
   testFlightUrl: 'https://testflight.apple.com/join/68jmH6R7',
   /** The code from Google Search Console's HTML-tag verification. Empty adds no tag. */
@@ -29,7 +32,7 @@ export const site = {
   /** An address for privacy and support questions. Empty shows GitHub Issues alone. */
   contactEmail: '',
   /** The day the privacy policy last changed, as YYYY-MM-DD. */
-  policyUpdated: '2026-11-22',
+  policyUpdated: '2026-12-25',
 }
 
 /** The share card every page carries, linked to the page it is on. */

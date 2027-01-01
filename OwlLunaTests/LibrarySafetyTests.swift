@@ -36,15 +36,9 @@ final class LibrarySafetyTests: XCTestCase {
         undoManager.endUndoGrouping()
     }
 
-    private func manifest(_ id: UUID, in store: LibraryStore, until condition: (NotebookManifest) -> Bool) async throws -> NotebookManifest {
-        let package = NotebookPackage(root: store.root, id: id)
-        let deadline = Date().addingTimeInterval(5)
-        var manifest = try await package.readManifest().manifest
-        while !condition(manifest), Date() < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-            manifest = try await package.readManifest().manifest
-        }
-        return manifest
+    private func manifest(_ id: UUID, in store: LibraryStore) async throws -> NotebookManifest {
+        await store.finishWritingNotebooks()
+        return try await NotebookPackage(root: store.root, id: id).readManifest().manifest
     }
 
     func testUndoingATrashRestoresTheNotebookAndRedoTrashesItAgain() async throws {
@@ -57,19 +51,19 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertTrue(record.isTrashed)
         XCTAssertEqual(changes.current?.message, "Moved “Physics” to Recently Deleted")
         XCTAssertEqual(changes.trashBumps, 1, "the bin bounces")
-        var onDisk = try await manifest(record.id, in: store) { $0.library.deletedAt != nil }
+        var onDisk = try await manifest(record.id, in: store)
         XCTAssertNotNil(onDisk.library.deletedAt)
 
         changes.current?.undo()
         XCTAssertFalse(record.isTrashed)
         XCTAssertNil(changes.current, "undoing takes the slip away")
-        onDisk = try await manifest(record.id, in: store) { $0.library.deletedAt == nil }
+        onDisk = try await manifest(record.id, in: store)
         XCTAssertNil(onDisk.library.deletedAt)
 
         XCTAssertTrue(undoManager.canRedo)
         undoManager.redo()
         XCTAssertTrue(record.isTrashed)
-        onDisk = try await manifest(record.id, in: store) { $0.library.deletedAt != nil }
+        onDisk = try await manifest(record.id, in: store)
         XCTAssertNotNil(onDisk.library.deletedAt)
         undoManager.undo()
         XCTAssertFalse(record.isTrashed, "undo and redo keep alternating")
@@ -126,7 +120,7 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertEqual(cells.folder?.id, biology.id)
         XCTAssertEqual(optics.folder?.id, physics.id)
         XCTAssertNil(loose.folder)
-        let onDisk = try await manifest(optics.id, in: store) { $0.library.folderID == physics.id }
+        let onDisk = try await manifest(optics.id, in: store)
         XCTAssertEqual(onDisk.library.folderID, physics.id)
 
         undoManager.redo()
@@ -172,7 +166,7 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertEqual(mechanics.folder?.id, id, "its notebooks are back in it")
         XCTAssertEqual(pendulum.folder?.id, labs.id)
         XCTAssertEqual(cells.folder?.id, science.id, "and a notebook it never held stays where it was")
-        let onDisk = try await manifest(mechanics.id, in: store) { $0.library.folderID == id }
+        let onDisk = try await manifest(mechanics.id, in: store)
         XCTAssertEqual(onDisk.library.folderID, id)
         await store.finishWritingShelves()
         let file = FolderFile.read(store.root)
@@ -201,6 +195,42 @@ final class LibrarySafetyTests: XCTestCase {
         XCTAssertNil(tree.parent(of: id))
         XCTAssertEqual(tree.parent(of: labs.id), id)
         XCTAssertNil(store.restoreFolder(deleted), "a folder already back isn't made twice")
+    }
+
+    func testUndoingAFolderMovePutsItBackWhereItStood() async throws {
+        let store = try makeStore()
+        let changes = LibraryChangeCenter()
+        let undoManager = makeUndoManager()
+        let science = try XCTUnwrap(store.createFolder(name: "Science", cloth: .jade))
+        let physics = try XCTUnwrap(store.createFolder(name: "Physics", cloth: .moss, parent: science))
+        let biology = try XCTUnwrap(store.createFolder(name: "Biology", cloth: .moss, parent: science))
+        let art = try XCTUnwrap(store.createFolder(name: "Art", cloth: .rose))
+        func inside(_ folder: FolderRecord?) -> [String] { let tree = store.folderTree(); return tree.children(of: folder?.id).map(tree.name) }
+
+        grouped(undoManager) { changes.moveFolder(physics, to: .init(parent: art.id), in: store, undoManager: undoManager) }
+        XCTAssertEqual(inside(art), ["Physics"])
+        XCTAssertEqual(changes.current?.message, "Moved “Physics” to Art")
+        undoManager.undo()
+        XCTAssertEqual(inside(science), ["Physics", "Biology"], "in front of the one it stood in front of")
+        undoManager.redo()
+        XCTAssertEqual(inside(art), ["Physics"])
+
+        grouped(undoManager) { changes.moveFolder(physics, to: .init(next: art.id), in: store, undoManager: undoManager) }
+        XCTAssertEqual(inside(nil), ["Science", "Physics", "Art"])
+        XCTAssertEqual(changes.current?.message, "Moved “Physics” to the top level")
+        store.deleteFolder(art)
+        undoManager.undo()
+        XCTAssertNil(store.folderTree().parent(of: physics.id), "what it was inside has gone, so it stays at the top level")
+        XCTAssertEqual(Set(inside(nil)), ["Science", "Physics"])
+        XCTAssertEqual(inside(science), ["Biology"])
+
+        changes.dismiss()
+        changes.moveFolder(physics, to: .init(next: science.id), in: store, undoManager: undoManager)
+        XCTAssertEqual(inside(nil), ["Physics", "Science"])
+        XCTAssertNil(changes.current, "changing places with the folder beside it needs no slip")
+        changes.moveFolder(science, to: .init(parent: biology.id), in: store, undoManager: undoManager)
+        XCTAssertEqual(inside(nil), ["Physics", "Science"], "nothing happens where a folder can't go")
+        XCTAssertNil(changes.current)
     }
 
     func testUndoingAFavouriteRestoresEachPreviousValue() async throws {

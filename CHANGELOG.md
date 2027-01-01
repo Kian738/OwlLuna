@@ -6,6 +6,107 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Turning an iPhone or iPad keeps the top of the first page in view when you are scrolled all the way up. It showed the middle of the page instead, also after Find had gone to the first lines and was closed.
+- On an iPad, one tap on Go in Go to Page takes you there. The first tap only put the number pad away.
+- At the largest text sizes, the bookmark beside the page number fits its ribbon. It was cut off at both sides.
+- With two notebooks side by side and a sheet or a card open in one, ⌘Z and ⌘X no longer change the word in the other's Find field.
+- With a sheet or a card open over Find, ⌘Z and ⌘X no longer change the word in its field.
+- The editor and every sheet show waiting as the app's own thread, as the library does. They showed the system's spinner, or its bar.
+- With a sheet or a card open over a text box you are typing in, ⌘Z and ⌘X no longer change its words, and typing goes on where the caret was.
+- What you are typing in a text box is there when you duplicate or export the page, or delete it and press Undo. The words you had just typed were missing.
+- With "Your latest changes aren't saved yet" or the card for a PDF from another app open, shortcuts no longer change the notebook behind it.
+- When two things go wrong at once, you are told of each in turn. An error that came as another's card closed was never shown.
+- If something goes wrong while a menu is open, what you choose in it is still done. It was dropped.
+- After an error over an open sheet or card, the notebook's shortcuts go on working and later errors are shown. Both stopped until you opened the notebook again.
+- Esc on the card that asks for a PDF's password no longer leaves the import waiting with nothing on screen. The card stays until you choose Skip or Unlock.
+- In an iPad window with several notebooks open in tabs, the first tab starts beside the window's own buttons. They covered its name.
+- With one page at a time, the page stays where it is when Focus Mode or Find begins or ends, and when tabs or a second notebook come or go. It went back to its top.
+- With two notebooks one above the other, the pages of both stay where they are when Focus Mode or Find begins or ends in one. The keyboard no longer puts the notebooks side by side.
+- At the end of the last page, the pages stay where they are as Focus Mode begins and ends. They slid down under the tools and stayed there.
+- A page you go to or fit in Focus Mode, Find or Select Ink has its top in view when the bar comes back. It was left under the bar.
+- After you add a page taller than the others, you can zoom out until all of it shows straight away. That only worked once the view had changed, such as after a turn.
+- On an iPhone, in a narrow iPad window and at the largest text sizes, the tip on your first whiteboard shows both its buttons whole. They read "…" or were off the screen.
+- On an iPhone, the bar over a selected text box or picture no longer covers the bookmark and the page number. They make way where it would reach them, and come back when you tap Done.
+- On an iPhone, the zoom window's title stays on one line, so the strip under it is whole. Where the title doesn't fit, the page number stands alone. It pushed part of the strip off the screen, or all of it on a small iPhone and at the largest text sizes.
+- At the largest text sizes, the icons in menus no longer run into the words.
+- On a folded iPhone Duo held sideways, the Back button is clear of the camera and every pen can be reached. The pens, the eraser, the lasso and Tools scroll there.
+- On an iPhone Duo, Find's field keeps the keyboard when you turn, fold or unfold the phone.
+- With VoiceOver, choosing something in a menu closes the menu, and so does a button on a question or an error. They stayed open, and OK on an error did nothing at all.
+- When something goes wrong in the library while you have a notebook open, you are told over the notebook, and it stays on the screen. It went away until you tapped OK. If a sheet or a card is open, you are told once you close it.
+- ⌘Z in a notebook no longer undoes your last change in the library, where you couldn't see it. It did when the notebook had nothing left to undo, and with the page navigator open.
+- With a question or an error on the screen, such as "Delete this page?", ⌘Z leaves what is behind it alone.
+
+## [1.0.1-build.13] - 2026-12-30
+
+### Added
+
+- Put the tool tray where you want it. Hold it anywhere and slide it to the top, the bottom or either side of the editor: the four places are stitched out while it moves, the nearest one turns mustard, and it stays where you let go. At a side it stands upright, and the page makes room for it there and at the top. Customise Tools has Tray Position, which moves it without a drag. The place is kept on each device. (Issue 82)
+- The zoom, in per cent, stands after the notebook's title. Tap it and pick a value from 25% to 500%, so a page goes back to exactly 100%, where it fills the width. The lock beside it keeps the zoom from changing when you pinch, and a notebook stays locked at its zoom until you unlock it. Where the bar has no room, as on an iPhone held upright, both are in More › View. (Issue 73)
+
+### Changed
+
+- Holding a pen in the tray opens its options when you let go rather than while you hold, because holding and sliding now moves the tray.
+
+### Fixed
+
+- A locked notebook asks for Face ID, Touch ID or the passcode whenever you open it. It could open without asking if you had locked it from the library while it was still being saved after closing, while it was in a tab behind another, or while it was open in a second window that was off the screen. So could one of two locked notebooks tapped at the same moment. A notebook you are writing in still stays open as you lock it, until you leave it.
+- Undoing a highlight just after drawing it always takes it off the page. With no other highlight on the page and the device busy, it could stay in sight until you drew the next one, though the notebook no longer had it.
+- While a recording is replayed with its ink, letting go of the position slider takes the sound there, and the bar and the page follow it again. On iOS 27 they mostly stayed where the slider was dragged, while the sound played on from its old place.
+- In the Recordings list, the position of a recording that is playing can be dragged all the way, forwards and back. The drag stopped after a short way, and dragging back also pulled the row open on its Delete button.
+- On an iPad, a tap on a greyed-out button does nothing. It used to press a live button within a finger's width: with nothing left to undo, another tap on Undo redid a step, and a tap on a greyed-out Redo undid one. The same happened in the ink dish and the writing calendar, and in menus, where a tap on a greyed-out row ran the one next to it. In the link card, a tap at the edge of the page you are on linked to the page beside it, and in the sticker drawer, a tap at the edge of the tile that is cutting out a photo put the sticker beside it on the page.
+- Present opens on the page you are reading. When you had scrolled most of the way down a page, it could open on the next one.
+- On an iPhone held upright, the whole Find bar stays on the screen: it was wider than the screen as soon as it showed a count or "No matches", and Done was cut off. Once something is found, the arrows and the count stand on a small board of their own over the keyboard, in reach of your thumb.
+- Holding the page ribbon opens only Go to Page. The page navigator used to open as well, after you let go.
+- In an iPad window, a notebook's title no longer runs under the buttons beside it.
+- On an iPhone held upright, the notebook's title stays in the editor's bar while you record and in larger text. On some iPhones it was squeezed or left out, and an iPhone SE on its side could lose it too. In larger text Redo may make way for it while you record; hold Undo to redo.
+- On an iPad with a whiteboard open, the editor's bar keeps its buttons and the notebook's title in split view and in smaller windows. Add, Record, Export, More and those between them gave way to a "…" that opened nothing. Where they don't all fit, Back to Pages now drops its words first, and after that the buttons left out are in More. In the smallest windows, and on a small iPhone, Redo makes room for the button that stops a recording, and a held Undo still redoes.
+- Leaving Focus Mode, Find, Select Ink or Present no longer cuts off the top of the page. The first page, and any page you had presented, came back a bar's height too high.
+- When pages wider than the others are added, such as a presentation's slides, or deleted, all the pages are fitted to the screen's width again at once. They ran off its side, or stayed small, until the device was turned or the notebook opened again.
+- With two notebooks side by side, the keyboard works in the one you are using. When a card such as Rename closed in the other notebook, both were unlocked or Find ended, ⌘X, ⌘V and the arrow keys could act in the other one. After you added a sticker or a picture from a notebook's bar, ⌘Z could undo a step in the one beside it. Closing one of the two hands the keyboard to the one that stays, and a card that closes over Find leaves it in Find's field. While one has a sheet or a card open, keys no longer change the other behind it: ⌘Z undid a step there, ⌘N added a page, and ⌘W closed it.
+- With notebooks open in tabs, ⌘W closes the tab you are in. It closed the whole window if you had pressed any key before opening the second notebook, and in Find, Focus Mode and Present.
+
+## [1.0.1-build.12] - 2026-12-27
+
+### Added
+
+- Simplified and Traditional Chinese, in the app, its widgets, Siri phrases and permission messages. The translations have not yet been checked by native speakers.
+- Settings › About has Rate on the App Store, which opens OwlLuna's page there with the review form.
+- After a notebook has been closed on three different days, going back to the library asks once for a rating on the App Store. It asks at most once a version and not again within four months, and iOS shows it at most three times a year.
+- Voice notes on the page. Add › Voice Note puts a small label on the page and starts recording; keep writing, and tap the label to stop. A tap plays it where it lies and the next tap pauses it, with its wave filling as it plays. Hold it to move, resize or turn it, to name it, or to share its audio. A voice note belongs to its page: it is undone, duplicated, deleted and synced with it, shows in thumbnails and exports as its label, and is not in the Recordings list. Voice Note can also be a shortcut in the tool tray. (Issue 78)
+- An open folder shows the folders inside it, as cloth slipcases ahead of its notebooks. Each has its name, how many notebooks it holds, and the first few showing over its edge. Tap one to open it, hold it for the folder's menu, or drop a notebook or another folder on it. The line under a folder's name says what it is inside and leads back there, and an iPhone's Back returns the way you came. (Issue 75)
+- New Folder asks what the folder goes inside, and in an open folder New has New Folder Inside. Until now only holding a folder in the sidebar offered that. (Issue 75)
+- Write while a second screen shows only the page. More › Present has Second Screen: Mirror iPad, as before; Page as I See It, which follows your zoom; or Whole Page, which stays whole however far you zoom in. The iPad keeps the editor with all its tools, and the audience sees the page, each line as it is drawn and the words as they are typed. Presenting with the laser follows the same choice. The iPad stays awake while its page is up, and a locked notebook leaves the second screen black until it is unlocked. (Issue 77)
+- Apple Pencil Pro ticks when you have rested it long enough at the end of a stroke for Straighten Shapes, or for Circle and Hold to Select, so you know you can lift. A line that will come out level or upright gives a second, lighter tick, and dragging the end of a straightened line with the Pencil ticks as it settles level, upright or at 45°. A stroke that would stay as drawn gives none. (Issue 67)
+- In the sidebar, drop a folder on another to put it inside, or on the edge of a row to put it beside that one, at any level. Undo puts it back. (Issue 75)
+- Hold Undo or Redo to bring out a wheel, and drag without lifting: left goes back through your steps and right goes forward, with the page following. A mustard rib marks where you began. Let go and the page stays as it is, with the wheel still out to turn again until you tap or write on the page. A step on a page that isn't showing brings that page up. It works on every Undo and Redo: in the editor's bar, the ink dish, the Shapes strip and Select Ink. With a keyboard, ← and → turn it and Escape puts it away, and VoiceOver opens it from the button's actions. A tap still takes one step. (Issue 88)
+
+### Changed
+
+- A new logo: an owl in round glasses on a red pencil, in front of a full moon. The app icon has it in all six colours, each with its own pencil, and Settings › About shows it too.
+
+### Fixed
+
+- Undo and then Redo could leave a page blank, and it was saved blank. It could happen to a change made with the lasso, the Shapes strip, Handwriting to Text or Highlight Text, once the page had been off screen while many others were looked at, or after the device ran short of memory. Redo now puts back what was there.
+- A notebook opened again just as it was closing, from a tab behind the bar or as its window went away, could be taken for closed. iCloud sync or a second window could then change it under the editor, and a page could lose its ink. It now stays open, with its undo steps.
+- If the notebook beside it couldn't be saved on the way back to the library, a notebook iCloud sync had just updated could stay open as its old version, and what was written in it after that was lost. The new version now opens.
+- A button in the tool tray no longer stays highlighted when a card or a sheet opens while an Apple Pencil or a pointer is over it. A grey square could stay on Study Tape, Handwriting to Text or Sticker, or land beside the button after a shortcut was added, until something else was clicked. The same goes for every other button that opens a card or a sheet. A shortcut that is on also keeps a clean blue frame under the Pencil or the pointer, where the frame was drawn twice. (Issue 87)
+- A cover or a page's thumbnail drawn at the same moment as others could come out partly in their colours, and was kept that way: a seam across a cover's cloth, or half a page's lines in another paper's colour. A PDF's slides with see-through shapes could look like that in the editor too. Each is now drawn apart from the rest, and thumbnails saved before are drawn again.
+- Zooming all the way out or in, far down a long PDF or notebook, no longer makes the pages vanish for a moment as you let go. After a zoom out from close up, a slow PDF also fills the screen sooner.
+- The request for a rating could come up over Face ID's own prompt, and after a notebook that failed to open, was never unlocked or was closed with changes it couldn't save. It now comes only after a notebook was open and closed saved, with the library in front and nothing over it.
+- In Chinese, the lists and sentences the app puts together are joined the way the language does. Sync notices, backup and notebook-file reports, a pen's description and what VoiceOver reads for a day in the writing calendar had English commas and spaces in them.
+- In French, VoiceOver read This Week's days as "sur lundi et mercredi". It now reads them after a comma.
+- A notebook that iCloud couldn't sync and the library couldn't name has a sentence of its own in each language. It was put together in English word order.
+- iCloud sync waits for a placed picture's file before it takes in a notebook that names it, as it does for a page's ink. The notebook could arrive without the picture, and writing in it then took the picture away on every device. A device that still has the file now keeps it and puts it back, and one that 1.0.0 left without it takes it from iCloud once it is there. A file that is on no device any more holds its notebook back for a day at most: the notebook then comes without it, and takes the file if it turns up later, when its pages and cover in the library are drawn again. Only a notebook with newer writing of its own on this device goes on waiting, so that writing is never sent over a version whose picture may still come.
+- A recording or voice note that a call, Siri or another app's sound stopped from playing shows as paused, and one tap carries on. It went on showing as playing.
+- A notebook whose cover is its first page could get a blank page for a cover after iCloud sync had changed the notebook: in the widget, in Spotlight, and at times in the library, where it then stayed. The page is now drawn first, a blank page is never kept as a cover, and covers left blank are drawn again.
+- On the New Notebook screen VoiceOver joins a paper's kind and colour the way each language does. The starters ran the two names together in German, French and Spanish, "Papier Gepunktet Elfenbein" for one, as did the cover's preview in German; they now say "in", "couleur" and "color" before the colour.
+
+## [1.0.0] - 2026-12-20
+
+The first release on the App Store, for iPad and iPhone. It is build 11, so what it holds is in [1.0.0-build.11] and the builds before it.
+
 ## [1.0.0-build.11] - 2026-12-12
 
 ### Added
@@ -357,7 +458,10 @@ The first build for TestFlight testers. No accounts, no ads and no tracking.
 
 - The app is now called OwlLuna. Notebooks and backups from before the rename still open.
 
-[Unreleased]: https://github.com/owaisazmal/OwlLuna/compare/v1.0.0-build.11...HEAD
+[Unreleased]: https://github.com/owaisazmal/OwlLuna/compare/v1.0.1-build.13...HEAD
+[1.0.1-build.13]: https://github.com/owaisazmal/OwlLuna/compare/v1.0.1-build.12...v1.0.1-build.13
+[1.0.1-build.12]: https://github.com/owaisazmal/OwlLuna/compare/v1.0.0...v1.0.1-build.12
+[1.0.0]: https://github.com/owaisazmal/OwlLuna/releases/tag/v1.0.0
 [1.0.0-build.11]: https://github.com/owaisazmal/OwlLuna/compare/v1.0.0-build.10...v1.0.0-build.11
 [1.0.0-build.10]: https://github.com/owaisazmal/OwlLuna/compare/v1.0.0-build.9...v1.0.0-build.10
 [1.0.0-build.9]: https://github.com/owaisazmal/OwlLuna/compare/v1.0.0-build.8...v1.0.0-build.9

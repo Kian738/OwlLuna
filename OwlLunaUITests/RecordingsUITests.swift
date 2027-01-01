@@ -22,6 +22,31 @@ final class RecordingsUITests: XCTestCase {
         return parts.count == 2 ? parts[0] * 60 + parts[1] : -1
     }
 
+    func testAReplayPlaysOnFromWhereItIsDragged() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-storageRoot", "recordings", "-resetStorage", "-seedLibrary", "2", "-seedReplay", "-drawingInput", "anyInput"]
+        app.launch()
+        let notebook = app.buttons["notebook.Lecture Replay"]
+        XCTAssertTrue(notebook.waitForExistence(timeout: 30))
+        notebook.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["page.canvas.1"].waitForExistence(timeout: 20))
+        app.buttons["Recordings"].firstMatch.tap()
+        let replay = app.buttons["recording.replay.1"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 10))
+        replay.tap()
+
+        let position = app.sliders["editor.replay.position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 10))
+        // It lasts 20 seconds and plays on meanwhile, so both drags stay near its start.
+        for goal in [0.25, 0.1] {
+            position.adjust(toNormalizedSliderPosition: goal)
+            // Four seconds, as the slider itself still glides on a little after the finger has gone.
+            let later = seconds(position) + 4, end = Date.now + 15
+            while seconds(position) < later, Date.now < end { usleep(250_000) }
+            XCTAssertGreaterThanOrEqual(seconds(position), later, "let go, it plays on from there")
+        }
+    }
+
     func testARecordingIsNamedScrubbedPlayedFasterAndShared() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-storageRoot", "recordings", "-resetStorage", "-seedLibrary", "2", "-seedReplay", "-drawingInput", "anyInput"]
@@ -42,18 +67,24 @@ final class RecordingsUITests: XCTestCase {
         let field = app.textFields["recording.rename.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("Cell membranes")
-        app.buttons["Save"].tap()
+        app.buttons["Save"].tapWhenStill()
         let named = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Cell membranes'")).firstMatch
         XCTAssertTrue(named.waitForExistence(timeout: 5), "the row is called by its new name")
         attach(app, "recording-named")
 
+        let shut = options.frame.minX
         app.buttons["recording.play.1"].tap()
         let position = app.sliders["recording.position.1"]
         XCTAssertTrue(position.waitForExistence(timeout: 10), "a playing recording has its scrubber under it")
         XCTAssertEqual(position.label, "Position")
-        position.adjust(toNormalizedSliderPosition: 0.25)
-        let dragged = seconds(position)
-        XCTAssertTrue((4...9).contains(dragged), "dragged a quarter of the way into 20 seconds: \(String(describing: position.value))")
+        // One long drag on, one back. It plays on meanwhile, so the first stops early enough for a slow machine to begin the second.
+        for goal in [12.0, 3] {
+            let began = Date.now
+            position.adjust(toNormalizedSliderPosition: goal / 20)
+            let reads = Double(seconds(position)), played = Date.now.timeIntervalSince(began)
+            XCTAssertTrue((goal - 3...goal + 3 + played).contains(reads), "dragged to \(goal) of 20 seconds, it reads \(reads) after \(played)")
+        }
+        XCTAssertEqual(options.frame.minX, shut, accuracy: 1, "a drag on the slider leaves the row shut")
 
         let speed = app.buttons["recording.speed.1"]
         XCTAssertEqual(speed.label, "Playback speed")

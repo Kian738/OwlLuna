@@ -33,13 +33,22 @@ struct EditorView: View {
     }
 }
 
-/// What the bar's buttons measure. Only the title reads it, in a view of its own, so a new measure redraws the title alone.
+/// What the bar's buttons measure. Only the title and the zoom read what changes often, in views of their own, so a new measure redraws those alone.
 @MainActor
 @Observable
 private final class BarWidths {
     var undo: CGFloat = 96
     var buttons: CGFloat = 232
-    var leaveBoard: CGFloat = 150
+    /// The wide set of buttons, whichever set is in the bar, and Back to Pages in words.
+    var wide: CGFloat = 435
+    var leaveBoard: CGFloat = 161
+    var zoom: CGFloat = 121
+    /// The whole of the title, however little of it shows.
+    var title: CGFloat = .infinity
+    /// How far the traffic lights of a window on an iPad move the buttons in.
+    var lights: CGFloat = 0
+    /// The same on a Mac, measured in the bar.
+    var macLights: CGFloat = 0
 }
 
 /// Holds the title to the room the bar's buttons leave it.
@@ -48,23 +57,114 @@ private struct TitleRoom<Title: View>: View {
     let room: (BarWidths, CGFloat) -> CGFloat?
     @ViewBuilder let title: Title
     @Environment(\.trafficLightsRoom) private var lights
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         if let room = room(bar, lights) {
-            title.frame(maxWidth: room).fixedSize(horizontal: true, vertical: false)
+            title.frame(maxWidth: BarRoom.titleBesideZoom(room, zoom: bar.zoom, title: bar.title, textSize: textSize) ?? room)
+                .fixedSize(horizontal: true, vertical: false)
+                // At accessibility sizes iOS keeps a second copy of the title for the Large Content Viewer, with no width.
+                .background { title.fixedSize().hidden().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { bar.title = $0 } } }
         } else {
             title.frame(width: 0).clipped().hidden()
         }
     }
 }
 
+/// Shows `inBar` where the title leaves room for the zoom control, and `elsewhere` where it doesn't.
+private struct ZoomPlace<InBar: View, Elsewhere: View>: View {
+    let bar: BarWidths
+    let room: (BarWidths, CGFloat) -> CGFloat?
+    @ViewBuilder let inBar: InBar
+    @ViewBuilder let elsewhere: Elsewhere
+    @Environment(\.trafficLightsRoom) private var lights
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if BarRoom.titleBesideZoom(room(bar, lights), zoom: bar.zoom, title: bar.title, textSize: textSize) != nil { inBar } else { elsewhere }
+    }
+}
+
+/// The bar keeps the size a title had at first if it changes while the notebook is still opening, so it is told to measure it again.
+private struct TitleFitter: UIViewRepresentable {
+    final class Marker: UIView {
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            DispatchQueue.main.async { [weak self] in self?.fit() }
+        }
+
+        private func fit() {
+            var view = superview
+            while let next = view, !(next is UINavigationBar) { view = next.superview }
+            guard let titles = (view as? UINavigationBar)?.items?.compactMap(\.titleView), let title = titles.first(where: isDescendant),
+                  abs(title.bounds.width - bounds.width) > 0.5 else { return }
+            title.sizeToFit()
+        }
+    }
+
+    func makeUIView(context: Context) -> Marker {
+        let marker = Marker()
+        marker.isUserInteractionEnabled = false
+        return marker
+    }
+
+    func updateUIView(_ marker: Marker, context: Context) {}
+}
+
+/// A title that was too wide when the notebook opened is left out of the bar for good, so it is handed back when its room changes.
+private struct TitleKeeper: View {
+    let bar: BarWidths
+    let room: (BarWidths, CGFloat) -> CGFloat?
+    @Environment(\.trafficLightsRoom) private var lights
+
+    var body: some View { Hand(room: room(bar, lights)) }
+
+    private struct Hand: UIViewRepresentable {
+        let room: CGFloat?
+
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            return view
+        }
+
+        func updateUIView(_ view: UIView, context: Context) {
+            DispatchQueue.main.async { [weak view] in
+                var above = view?.superview
+                while let next = above, !(next is UINavigationBar) { above = next.superview }
+                guard let bar = above as? UINavigationBar, bar.window != nil else { return }
+                bar.layoutIfNeeded()
+                guard let item = bar.topItem, let title = item.titleView, title.window == nil else { return }
+                item.titleView = nil
+                item.titleView = title
+            }
+        }
+    }
+}
+
 enum BarRoom {
-    /// What a title between the bar's ends may take: the pane less the trailing buttons, the back button and its gaps,
-    /// any other leading button, and the traffic lights' gap. Under the lights, nil when not even the chip fits.
+    /// The title's chip, and what Record grows by while it stops a recording. With less left the bar is cut down.
+    static let least: CGFloat = 54
+    /// What the longest clock adds to that, in the largest text a bar takes.
+    static let clock: CGFloat = 74
+
+    /// The pane less the trailing buttons, the back button and its gaps, any other leading button and the traffic lights' gap.
+    static func left(pane: CGFloat, trailing: CGFloat, leading: CGFloat = 0, lights: CGFloat = 0) -> CGFloat {
+        pane - trailing - 90 - leading - (lights > 0 ? lights + Space.x2 : 0)
+    }
+
+    /// What a title there may take. Under the lights, nil when not even the chip fits.
     static func title(pane: CGFloat, trailing: CGFloat, leading: CGFloat = 0, lights: CGFloat = 0) -> CGFloat? {
-        let room = pane - trailing - 90 - leading - (lights > 0 ? lights + Space.x2 : 0)
+        let room = left(pane: pane, trailing: trailing, leading: leading, lights: lights)
         guard room < 44 else { return room }
         return lights > 0 ? nil : 44
+    }
+
+    /// What a title may take beside the zoom control, or nil if the zoom goes to More: under 120 points, or cut in larger text.
+    static func titleBesideZoom(_ room: CGFloat?, zoom: CGFloat, title: CGFloat, textSize: DynamicTypeSize) -> CGFloat? {
+        guard let room, room - zoom >= 120 else { return nil }
+        guard title > room - zoom else { return room }
+        return textSize > .large ? nil : room - zoom
     }
 }
 
@@ -127,10 +227,12 @@ fileprivate struct EditorContent: View {
     @Environment(\.editorPane) private var pane
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.verticalBar) private var verticalBar
     @State private var paneWidth: CGFloat = 1024
+    @State private var hasSideInsets = false
     @State private var topBand: TopBand?
     @State private var pickingBeside = false
     @State private var showingRecordingsSheet = false
@@ -155,6 +257,7 @@ fileprivate struct EditorContent: View {
     @State private var pickingLink = false
     @State private var renamingLink = false
     @State private var linkLabel = ""
+    @State private var noteBusy = false
     @State private var namingBookmark: UUID?
     @State private var bookmarkName = ""
     @State private var editingNotes: NotesTarget?
@@ -171,12 +274,16 @@ fileprivate struct EditorContent: View {
     @State private var tagging: TagTarget?
     @AppStorage(SettingsKey.whiteboardTipSeen) private var boardTipSeen = false
     @AppStorage(SettingsKey.leftHanded) private var leftHanded = false
+    @AppStorage(SettingsKey.secondScreen) private var secondScreen = SecondScreen.mirror
     @State private var highlightColor = HighlightColor.last
     @State private var findText = ""
     @FocusState private var findFocused: Bool
     @ScaledMetric(relativeTo: .body) private var findWidth: CGFloat = 260
     @ScaledMetric(relativeTo: .body) private var compactFindWidth: CGFloat = 190
     @State private var bar = BarWidths()
+    /// What the page's ribbons take of the top corner, and how wide the bar over something selected is.
+    @State private var ribbonsSize = CGSize.zero
+    @State private var arrangeWidth: CGFloat = 0
 
     init(session: EditorSession, isCovered: Bool, width: CGFloat?, close: @escaping () -> Void) {
         self.session = session
@@ -209,7 +316,7 @@ fileprivate struct EditorContent: View {
     private var isNarrow: Bool { paneWidth < EditorPanes.narrowWidth }
     /// Bold, Italic and Underline stand in a text box's bar only where the bar still clears the page ribbons.
     private var textBarIsRoomy: Bool {
-        !(isCompact || dynamicTypeSize.isAccessibilitySize) && paneWidth >= (dynamicTypeSize > .large ? 820 : 760)
+        !(isCompact || dynamicTypeSize.isAccessibilitySize) && paneWidth - lane.leading - lane.trailing >= (dynamicTypeSize > .large ? 820 : 760)
     }
     private var isCompact: Bool { sizeClass == .compact || isNarrow }
 
@@ -220,20 +327,43 @@ fileprivate struct EditorContent: View {
     private var bandBar: TopBand? { pane == .single && railBar == nil ? topBand : nil }
     /// Whether the bar's buttons and the tools are in the system's column or band, in place of the app's bar and tray.
     private var inStrip: Bool { railBar != nil || bandBar != nil }
+    /// The pane, less what an iPhone's bar has for margins beyond an iPad's 10 points. A notched one on its side has room past the safe area to make up for it.
+    private var barPane: CGFloat { Device.isPhone && !hasSideInsets ? paneWidth - 2 * ((paneWidth > 402 ? 20 : 16) - 10) : paneWidth }
+    /// What the wide set of buttons leaves the title, with an open whiteboard's button and Back to Pages as a symbol.
+    private var wideBarRoom: CGFloat {
+        let board = session.openBoard != nil
+        return BarRoom.left(pane: barPane, trailing: bar.wide + (board ? Self.boardMenuWidth : 0),
+                            leading: board && session.pageBehindBoard != nil ? 44 + Space.x2 : 0, lights: max(bar.lights, bar.macLights))
+    }
+    /// The bar keeps the essentials in a narrow pane, and where the wide set would crowd out the title.
+    private var isBarNarrow: Bool { isNarrow || wideBarRoom < BarRoom.least }
+    private var showsClock: Bool { !isCompact && wideBarRoom >= BarRoom.least + BarRoom.clock }
+    /// Back to Pages gives up its words before the bar gives up a button, or a recording its clock.
+    private var namesLeaveBoard: Bool {
+        wideBarRoom - (bar.leaveBoard - 44) >= BarRoom.least + (session.recorder.isRecording && showsClock ? BarRoom.clock : 0)
+    }
+    /// The whiteboard's button and the gap beside it.
+    private static let boardMenuWidth: CGFloat = 52 + Space.x4
+    /// In the smallest bars Redo makes room for the button that stops a recording, 57 at most. Its shortcut stays, and a held Undo redoes too.
+    private var showsRedo: Bool {
+        !session.recorder.isRecording || BarRoom.left(pane: barPane, trailing: 2 * bar.undo + 57, lights: max(bar.lights, bar.macLights)) >= 44
+    }
+
     /// The bar's buttons that a narrow bar, the rail or the band has no room for are rows of More.
-    private var barInMore: Bool { isNarrow || inStrip }
+    private var barInMore: Bool { isBarNarrow || inStrip }
 
     /// An open whiteboard has its own button in the bar, where there is room for one; otherwise its rows are in More.
-    private var showsBoardMenu: Bool { session.openBoard != nil && !isNarrow && !inStrip }
+    private var showsBoardMenu: Bool { session.openBoard != nil && !isBarNarrow && !inStrip }
     private var showsLeaveBoard: Bool { showsBoardMenu && session.pageBehindBoard != nil }
     /// Where the whiteboard guide finds each control: the column, the band, a narrow pane's More, or the bar and tray.
-    private var guideLayout: WhiteboardGuide.Layout { railBar != nil ? .rail : bandBar != nil ? .band : isNarrow ? .narrow : .bar }
+    private var guideLayout: WhiteboardGuide.Layout { railBar != nil ? .rail : bandBar != nil ? .band : isBarNarrow ? .narrow : .bar }
 
     /// With two notebooks in the window, keyboard shortcuts go to the one last touched.
     private var isActivePane: Bool { pane == .single || window?.active == nil || window?.active == document.id }
 
+    /// `always` keeps one under a sheet of this notebook's own, never behind another.
     private func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers = .command, always: Bool = false) -> KeyboardShortcut? {
-        isActivePane && (always || !isPresentingModal) ? KeyboardShortcut(key, modifiers: modifiers) : nil
+        isActivePane && (!isPresentingModal || always && !isBehindSheet) ? KeyboardShortcut(key, modifiers: modifiers) : nil
     }
 
     fileprivate var document: NotebookDocument { session.document }
@@ -257,6 +387,12 @@ fileprivate struct EditorContent: View {
             }
             // The first layout comes with no width yet; taken for a pane, it would build the narrow bar and then the wide one.
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { paneWidth = $0 } }
+            .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing > 0 } action: { hasSideInsets = $0 }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                guard #available(iOS 26.0, *), !Device.isMac else { return 0 }
+                let corners = proxy.containerCornerInsets
+                return max(corners.topLeading.width, corners.topTrailing.width)
+            } action: { bar.lights = $0 }
             .systemBar(rail: session.mode == .writing ? railBar : nil, band: session.mode == .writing ? bandBar : nil) {
                 AnyView(stripBar(.vertical))
             } row: {
@@ -313,6 +449,11 @@ fileprivate struct EditorContent: View {
                     Button("Page After Current") { session.addPage(after: session.currentPage) }
                         .keyboardShortcut(shortcut("n", always: true))
                         .disabled(document.isReadOnly || [.replaying, .selecting, .finding, .selectingText].contains(session.mode))
+                    // The ribbons give way to other bars, and their keys mustn't go with them.
+                    if session.mode == .writing {
+                        Button("Bookmark Page", action: toggleBookmark).keyboardShortcut(shortcut("d")).disabled(document.isReadOnly)
+                        Button("Pages") { showingPages = true }.keyboardShortcut(shortcut("p", [.command, .shift]))
+                    }
                     Button("Find in Notebook") { enter(.finding) }
                         .keyboardShortcut(shortcut("f"))
                     if session.mode == .finding {
@@ -325,6 +466,8 @@ fileprivate struct EditorContent: View {
                         .keyboardShortcut(shortcut(.return, [.command, .option], always: true))
                     if session.mode != .writing {
                         Button("Done") { enter(.writing) }.keyboardShortcut(shortcut(.escape, [], always: true))
+                    } else if !showsRedo {
+                        redoButton
                     }
                     ToolShortcuts(session: session, isActive: isActivePane && !isPresentingModal)
                 }
@@ -333,31 +476,38 @@ fileprivate struct EditorContent: View {
             }
             .overlay(alignment: side.topCorner) {
                 switch session.mode {
-                // In a narrow pane the bar for caught ink takes the ribbons' place, as it does in Select Ink.
-                case .writing: if !inStrip, !(isCompact && session.inkSelectionCount > 0) { ribbons }
-                case .focus: focusExit
+                case .writing:
+                    if !inStrip, !ribbonsGiveWay {
+                        ribbons.padding(Edge.Set(side.edge), shapesReachRibbons ? ToolTray.lane : 0)
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { ribbonsSize = $0 }
+                            .padding(lane)
+                    }
+                case .focus: focusExit.padding(lane)
                 case .presenting, .replaying, .selecting, .finding, .selectingText: EmptyView()
                 }
             }
-            .overlay(alignment: .top) { banners }
+            .overlay(alignment: .top) { banners.padding(lane) }
             .overlay(alignment: .top) {
-                if session.mode == .selecting || session.inkSelectionCount > 0 {
-                    AnyView(inkBar)
-                } else if session.mode == .finding {
-                    findBar
-                } else if session.mode == .selectingText {
-                    textBar
-                } else if session.crop != nil {
-                    AnyView(cropBar)
-                } else if session.selection != nil, session.mode != .presenting {
-                    arrangeBar
-                } else {
-                    VStack(spacing: 0) {
-                        if inStrip, session.mode == .writing { AnyView(runningHead) }
-                        returnBar
-                        if session.mode == .writing, session.openBoard != nil, !boardTipSeen { boardTip }
+                Group {
+                    if session.mode == .selecting || session.inkSelectionCount > 0 {
+                        AnyView(inkBar)
+                    } else if session.mode == .finding {
+                        findBar
+                    } else if session.mode == .selectingText {
+                        textBar
+                    } else if session.crop != nil {
+                        AnyView(cropBar)
+                    } else if session.selection != nil, session.mode != .presenting {
+                        arrangeBar
+                    } else {
+                        VStack(spacing: 0) {
+                            if inStrip, session.mode == .writing { AnyView(runningHead) }
+                            returnBar
+                            if session.mode == .writing, session.openBoard != nil, !boardTipSeen { boardTip }
+                        }
                     }
                 }
+                .padding(lane)
             }
             .overlay(alignment: .bottom) {
                 if session.mode == .presenting {
@@ -370,28 +520,57 @@ fileprivate struct EditorContent: View {
                         .floatingBar()
                         .padding(.bottom, Space.x5)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else if session.showsToolTray, !isCovered, !inStrip {
-                    // The tray keeps its place when a keyboard comes up; it is put away while a text box is typed in.
-                    ToolTray(session: session, room: paneWidth, use: use)
-                        .padding(.bottom, ToolTray.gap + session.zoomPanelLift)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .ignoresSafeArea(.keyboard, edges: .bottom)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if session.isEditingText, session.mode == .writing || session.mode == .focus, !isCovered, let box = session.selectedItem?.text {
                     TypeStrip(session: session, box: box, room: paneWidth)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .overlay(alignment: .bottom) { FindSteps(session: session, side: side) }
+            .overlay { AnyView(TrayDock(session: session, room: paneWidth, isShown: session.showsToolTray && !isCovered && !inStrip, use: use)) }
             .overlay {
                 if let point = session.dish, session.mode == .writing || session.mode == .focus, !isCovered {
                     InkDish(session: session, point: point)
                 }
             }
-            .overlay { AnyView(InkCard(session: session)) }
+            .overlay { AnyView(ZStack { InkCard(session: session); if !isCovered { UndoWheel(session: session) } }) }
             .animation(Motion.adaptive(Motion.standard, reduceMotion: reduceMotion), value: session.showsToolTray)
             .animation(Motion.adaptive(Motion.standard, reduceMotion: reduceMotion), value: session.isEditingText)
             .onChange(of: session.showsToolTray) { session.canvas?.toolTrayDidChange() }
+            .onChange(of: trayLane) { session.canvas?.toolTrayDidChange() }
             .onChange(of: session.mode) { session.dish = nil }
+    }
+
+    private var trayLane: TrayEdge? { session.trayLane(at: Toolbox.shared.edge) }
+
+    /// In a narrow pane the bar for caught ink takes the ribbons' place, as it does in Select Ink. One over something selected does where it reaches them, on an iPhone on its side too.
+    private var ribbonsGiveWay: Bool {
+        if isCompact, session.inkSelectionCount > 0 { return true }
+        guard Device.isPhone || isNarrow, session.selection != nil else { return false }
+        return arrangeWidth > roomAcross - ribbonsSize.width * 2
+    }
+
+    /// How wide the pages are beside the tray's lane and an unfolded iPhone Duo's column of pages.
+    private var roomAcross: CGFloat { paneWidth - (showsPagesColumn ? PagesColumn.width : 0) - lane.leading - lane.trailing }
+
+    /// What the tray keeps of the pages' edges, and the strip of shapes under one at the top. A bar that takes the tray's place has its lane too.
+    private var lane: EdgeInsets {
+        switch session.showsToolTray ? trayLane : nil {
+        case .leading: EdgeInsets(top: 0, leading: ToolTray.lane, bottom: 0, trailing: 0)
+        case .trailing: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: ToolTray.lane)
+        case .top: EdgeInsets(top: session.trayDrop + ToolTray.lane * (Toolbox.shared.shape == nil ? 1 : 2), leading: 0, bottom: 0, trailing: 0)
+        case .bottom, nil: EdgeInsets()
+        }
+    }
+
+    /// What stands at the foot of the pages: the zoom window, and a tray there with its strip of shapes.
+    private var foot: CGFloat {
+        let hasTray = session.showsToolTray && !inStrip && trayLane == nil
+        return session.zoomPanelLift + (hasTray ? ToolTray.lane * (Toolbox.shared.shape == nil ? 1 : 2) + ToolTray.gap : 0)
+    }
+
+    /// On an iPhone on its side the column of shapes beside the tray is as tall as the pages, ribbons and all.
+    private var shapesReachRibbons: Bool {
+        heightClass == .compact && session.showsToolTray && Toolbox.shared.shape != nil && trayLane?.side == side.edge
     }
 
     /// A shortcut in the tool tray: the same things the Add and More menus do.
@@ -403,6 +582,7 @@ fileprivate struct EditorContent: View {
         case .text: session.addText()
         case .sticker: showingStickers = true
         case .link: pickingLink = true
+        case .voice: session.toggleVoiceNote()
         case .tape: session.addTape()
         case .ruler: Toolbox.shared.isRulerActive.toggle()
         case .typing:
@@ -470,8 +650,10 @@ fileprivate struct EditorContent: View {
         .fileImporter(isPresented: $importingPDF, allowedContentTypes: [.pdf]) { result in
             insertPDF(result, at: session.currentPage + 1)
         }
-        .overlay(alignment: .top) {
-            if let pdfImport { PDFImportStatus(run: pdfImport, edge: .top) { self.pdfImport = nil }.id(ObjectIdentifier(pdfImport)) }
+        .overlay(alignment: trayLane == .top ? .bottom : .top) {
+            if let pdfImport {
+                PDFImportStatus(run: pdfImport, edge: trayLane == .top ? .bottom : .top) { self.pdfImport = nil }.id(ObjectIdentifier(pdfImport))
+            }
         }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .images)
         .fullScreenCover(isPresented: $scanning) {
@@ -526,14 +708,15 @@ fileprivate struct EditorContent: View {
         .notice("Delete page \(session.currentPage + 1)?", isPresented: $confirmingDelete, message: Text("You can undo this.")) {
             Button("Cancel", role: .cancel) {}
             Button("Delete Page", role: .destructive) {
-                if let page = session.shownPage { document.removePages([page.id]) }
+                if let page = session.shownPage { session.deletePage(page.id) }
             }
         }
         .notice("Go to Page", isPresented: $goToPage, message: Text("1 to \(document.pages.count)")) {
-            TextField("Page", text: $goToText).keyboardType(.numberPad)
+            // An iPad's number pad is a popover, which would take the first tap on Go.
+            TextField("Page", text: $goToText).keyboardType(Device.isPhone ? .numberPad : .numbersAndPunctuation)
         } actions: {
             Button("Cancel", role: .cancel) {}
-            Button("Go") { if let number = Int(goToText) { session.go(to: number - 1) } }
+            Button("Go") { if let number = Int(goToText.trimmingCharacters(in: .whitespaces)), number > 0 { session.go(to: number - 1) } }
         }
         .notice("Name Bookmark", isPresented: Binding(isPresent: $namingBookmark)) {
             TextField("Name", text: $bookmarkName)
@@ -547,12 +730,10 @@ fileprivate struct EditorContent: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { document.rename(titleText) }
         }
-        .notice("Something went wrong", isPresented: Binding(get: { errorMessage != nil || session.recorder.errorMessage != nil || flashcards.lastError != nil },
-                                                             set: { if !$0 { errorMessage = nil; session.recorder.errorMessage = nil; flashcards.clearError() } }),
-                message: Text(errorMessage ?? session.recorder.errorMessage ?? flashcards.lastError ?? "")) {
-            Button("OK", role: .cancel) {}
-        }
-        .onChange(of: isPresentingModal) { _, presenting in session.canvas?.setModalShowing(presenting) }
+        .notice("Something went wrong", message: $errorMessage, Bindable(session.recorder).errorMessage)
+        .onChange(of: isPresentingModal, initial: true) { _, presenting in session.canvas?.setModalShowing(presenting) }
+        .onChange(of: hasSheet) { if hasSheet { window?.sheets.insert(document.id) } else { window?.sheets.remove(document.id) } }
+        .onChange(of: isCovered, initial: true) { session.isCovered = isCovered }
         .onChange(of: session.recorder.isRecording) { _, recording in
             announce(recording ? String(localized: "Recording started") : String(localized: "Recording saved"))
         }
@@ -573,6 +754,7 @@ fileprivate struct EditorContent: View {
                                      NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange),
                                      NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange))) { _ in session.refreshUndoState() }
         .onDisappear {
+            window?.sheets.remove(document.id)
             session.recorder.shutdown()
             disconnectSession()
         }
@@ -631,11 +813,18 @@ fileprivate struct EditorContent: View {
         }
     }
 
-    private var isPresentingModal: Bool {
+    /// Something keeps the keys from the pages: this notebook's lock, or a sheet or a card of either notebook.
+    private var isPresentingModal: Bool { isCovered || hasSheet || isBehindSheet }
+    private var isBehindSheet: Bool { window?.isBehindSheet(document.id) ?? false }
+
+    private var hasSheet: Bool {
         showingPages || showingBoardGuide || showingRecordings || showingRecordingsSheet || pickingBeside || export != nil || importingPDF || showingPhotoPicker || renaming || goToPage || paperMode != nil
-            || editingCover != nil || namingBookmark != nil || showingStickers || pickingLink || renamingLink || editingNotes != nil || readingInk != nil
-            || isCovered || scanning || takingPhotos || showingDeck || cardDraft != nil || studyGuide != nil || (pane != .secondary && window?.pickingTab == true) || tagging != nil
+            || editingCover != nil || namingBookmark != nil || showingStickers || pickingLink || renamingLink || noteBusy || editingNotes != nil || readingInk != nil
+            || scanning || takingPhotos || showingDeck || cardDraft != nil || studyGuide != nil || (pane != .secondary && window?.pickingTab == true) || tagging != nil
+            || confirmingDelete || hasError || pdfImport?.isAsking == true
     }
+
+    private var hasError: Bool { errorMessage != nil || session.recorder.errorMessage != nil }
 
     private func enter(_ mode: EditorMode) {
         guard !isPresentingModal else { return }
@@ -677,29 +866,27 @@ fileprivate struct EditorContent: View {
                 if pane == .secondary { Label("Close", systemImage: "xmark") } else { Label("Library", systemImage: "chevron.backward") }
             }
             .buttonStyle(.plateIcon)
-            // With tabs open, ⌘W closes the tab on show; the tab bar has it.
-            .keyboardShortcut(pane != .secondary && (window?.tabs.count ?? 0) > 1 ? nil : shortcut("w", always: true))
             .accessibilityIdentifier(pane == .secondary ? "editor.close.pane" : "editor.back")
+            .background { AnyView(barRuler) }
         }
         .boardBackground()
         if showsLeaveBoard {
             ToolbarItem(placement: .topBarLeading) {
-                leaveBoardButton
-                    .buttonStyle(.owlLuna(.secondary, inBar: true))
-                    .labelStyle(.titleAndIcon)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.leaveBoard = $0 }
+                if namesLeaveBoard { leaveBoardInWords } else { leaveBoardButton.buttonStyle(.plateIcon) }
             }
             .boardBackground()
         }
-        ToolbarItem(placement: .principal) { AnyView(titleMenu.environment(\.panelAnchorHeight, 44)) }
-        if isNarrow {
+        ToolbarItem(placement: .principal) { AnyView(heading(onPlate: false)) }
+        if isBarNarrow {
             ToolbarItem(placement: .topBarTrailing) {
                 BarGroup {
-                    undoButtons
+                    undoButtons(redo: showsRedo)
                     AnyView(addMenu)
                     if session.recorder.isRecording { recordButton }
                     AnyView(moreMenu)
                 }
+                // In panes this small larger icons would leave the title less than its chip.
+                .dynamicTypeSize(...(paneWidth < 350 ? .large : barTextLimit))
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.buttons = $0 }
             }
             .boardBackground()
@@ -711,8 +898,7 @@ fileprivate struct EditorContent: View {
                 .boardBackground()
             }
             ToolbarItem(placement: .topBarTrailing) {
-                BarGroup { undoButtons }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.undo = $0 }
+                BarGroup { undoButtons() }
             }
             .boardBackground()
             ToolbarItem(placement: .topBarTrailing) {
@@ -731,16 +917,45 @@ fileprivate struct EditorContent: View {
         }
     }
 
+    /// The wide set and Back to Pages in words, out of sight. The bar chooses by them, and measured in the bar they are known only while they show.
+    private var barRuler: some View {
+        func group(_ symbols: [String]) -> some View {
+            BarGroup { ForEach(symbols, id: \.self) { symbol in Button {} label: { Image(systemName: symbol) } } }
+        }
+        return ZStack {
+            HStack(spacing: Space.x4) {
+                group(["arrow.uturn.backward", "arrow.uturn.forward"])
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.undo = $0 }
+                group(["plus"] + (PhotoCamera.isAvailable ? ["camera"] : []) + ["mic", "waveform", "pencil.tip.crop.circle", "square.and.arrow.up", "ellipsis.circle"])
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.wide = $0 }
+            leaveBoardInWords.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.leaveBoard = $0 }
+            Color.clear.frame(width: 0, height: 0).clearsTrafficLights()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.macLights = $0 }
+        }
+        .fixedSize()
+        .hidden()
+        .background { TitleKeeper(bar: bar, room: titleRoom) }
+    }
+
     @ViewBuilder
-    private var undoButtons: some View {
+    private func undoButtons(beside: Bool = false, redo: Bool = true) -> some View {
         Button { document.undoManager.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
             .keyboardShortcut(session.isEditingText ? nil : shortcut("z"))
             .disabled(!session.canUndoFromBar)
+            .undoHold(session, beside: beside)
             .accessibilityIdentifier("editor.undo")
+        if redo {
+            redoButton
+                .undoHold(session, beside: beside)
+                .accessibilityIdentifier("editor.redo")
+        }
+    }
+
+    private var redoButton: some View {
         Button { document.undoManager.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
             .keyboardShortcut(session.isEditingText ? nil : shortcut("z", [.command, .shift]))
             .disabled(!session.canRedoFromBar)
-            .accessibilityIdentifier("editor.redo")
     }
 
     private func leave() {
@@ -760,14 +975,13 @@ fileprivate struct EditorContent: View {
         return (down ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
             Button(action: leave) { Label("Library", systemImage: "chevron.backward") }
                 .buttonStyle(.plateIcon)
-                .keyboardShortcut((window?.tabs.count ?? 0) > 1 ? nil : shortcut("w", always: true))
                 .accessibilityIdentifier("editor.back")
                 .padding(down ? .bottom : .trailing, Space.x1)
-            undoButtons.buttonStyle(TrayIconStyle())
+            undoButtons(beside: down).buttonStyle(TrayIconStyle())
             if session.showsTools, !document.isReadOnly {
                 rule
                 ToolTray(session: session, room: 0, vertical: down, inBand: !down, use: use)
-                ToolsCard(session: session, use: use)
+                if !down { ToolsCard(session: session, use: use) }
             }
             rule
             AnyView(addMenu).buttonStyle(TrayIconStyle())
@@ -788,8 +1002,7 @@ fileprivate struct EditorContent: View {
     private var runningHead: some View {
         let page = min(session.currentPage + 1, document.pages.count), count = document.pages.count
         return HStack(spacing: Space.x2) {
-            AnyView(titleMenu.environment(\.panelAnchorHeight, Self.headHeight))
-                .padding(.horizontal, Space.x2)
+            AnyView(heading(onPlate: true))
                 .frame(height: Self.headHeight)
                 .plate(in: RoundedRectangle.plate, fill: Color.surface)
             Spacer(minLength: Space.x2)
@@ -802,26 +1015,47 @@ fileprivate struct EditorContent: View {
                     .background { RoundedRectangle.plate.fill(cloth.color) }
             }
             .buttonStyle(.plain)
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in goToText = ""; goToPage = true })
             .accessibilityLabel(Text("Page \(session.currentPage + 1) of \(document.pages.count)"))
             .accessibilityHint(Text("Opens the page navigator. Touch and hold to go to a page."))
             .accessibilityAction(named: Text("Go to page")) { goToText = ""; goToPage = true }
             .accessibilityIdentifier("editor.ribbon")
+            .background { HoldProbe(draggable: false) { _ in goToText = ""; goToPage = true } }
         }
         .dynamicTypeSize(...barTextLimit)
         .padding(.horizontal, Space.x3)
         .padding(.top, Space.x2)
     }
 
-    /// The bar lets a long title run under the buttons, so the title is given what they leave. Only the title reads
-    /// the buttons' widths, so measuring them doesn't redraw the editor.
+    /// The title and the zoom after it, which is measured even where there is no room for it.
+    private func heading(onPlate: Bool) -> some View {
+        let zoom = ZoomControl(session: session, plate: onPlate ? Self.headHeight : BarMetrics.height, textSize: dynamicTypeSize)
+            .fixedSize()
+            .dynamicTypeSize(...barTextLimit)
+            .padding(.leading, onPlate ? 0 : Space.x3)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar.zoom = $0 }
+        return HStack(spacing: 0) {
+            titleMenu
+                .environment(\.panelAnchorHeight, onPlate ? Self.headHeight : 44)
+                .padding(.horizontal, onPlate ? Space.x2 : 0)
+            ZoomPlace(bar: bar, room: titleRoom) {
+                zoom
+            } elsewhere: {
+                zoom.frame(width: 0, height: 0).clipped().hidden()
+            }
+        }
+        .background { if !onPlate { TitleFitter() } }
+    }
+
+    /// The bar lets a long title run under the buttons, so the title is given what they leave. Only the title and the zoom
+    /// read the buttons' widths, so measuring them doesn't redraw the editor.
     private var titleRoom: (BarWidths, CGFloat) -> CGFloat? {
-        let paneWidth = paneWidth, inStrip = inStrip, column = showsPagesColumn ? PagesColumn.width : 0
-        let isNarrow = isNarrow, boardMenu = showsBoardMenu, leaveBoard = showsLeaveBoard
+        let paneWidth = paneWidth, barPane = barPane, inStrip = inStrip, column = showsPagesColumn ? PagesColumn.width : 0
+        let isNarrow = isBarNarrow, boardMenu = showsBoardMenu
+        let leading = showsLeaveBoard ? (namesLeaveBoard ? bar.leaveBoard : 44) + Space.x2 : 0
         return { bar, lights in
             if inStrip { return max(paneWidth - column - 150, 44) }
-            let buttons = isNarrow ? bar.buttons : bar.undo + bar.buttons + Space.x4 + (boardMenu ? 52 + Space.x4 : 0)
-            return BarRoom.title(pane: paneWidth, trailing: buttons, leading: leaveBoard ? bar.leaveBoard + Space.x2 : 0, lights: lights)
+            let buttons = isNarrow ? bar.buttons : max(bar.wide, bar.undo + bar.buttons + Space.x4) + (boardMenu ? Self.boardMenuWidth : 0)
+            return BarRoom.title(pane: barPane, trailing: buttons, leading: leading, lights: max(lights, bar.lights))
         }
     }
 
@@ -885,12 +1119,14 @@ fileprivate struct EditorContent: View {
                 exportRow("PDF…", "doc", spoken: "This Page as a PDF…") {
                     export = ExportJob(document: document, choosing: true, current: here, thisPage: true)
                 }
-                exportRow("Image…", "photo", spoken: "This Page as an Image…") { export = ExportJob(document: document, format: .images, pages: [page]) }
+                exportRow("Image…", "photo", spoken: "This Page as an Image…") {
+                    export = ExportJob(document: document, format: .images, pages: session.shownPage.map { [$0] })
+                }
                 exportRow("SVG…", "scribble", spoken: "This Page as an SVG…") {
                     export = ExportJob(document: document, format: .svg, choosing: true, current: here, thisPage: true)
                 }
                 exportRow("Time-lapse Video…", "film", spoken: "This Page as a Time-lapse Video…") {
-                    export = ExportJob(document: document, format: .timelapse, pages: [page])
+                    export = ExportJob(document: document, format: .timelapse, pages: session.shownPage.map { [$0] })
                 }
                 .disabled(document.loadedInk(page.id)?.strokes.isEmpty ?? (page.inkHash == nil))
             } header: {
@@ -920,7 +1156,11 @@ fileprivate struct EditorContent: View {
 
     /// A row named in short under a band that says the rest: read out in full, and answering to either name.
     private func exportRow(_ shown: LocalizedStringKey, _ symbol: String, spoken: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(shown, systemImage: symbol) }
+        Button {
+            // With the words typed so far.
+            session.canvas?.finishTyping()
+            action()
+        } label: { Label(shown, systemImage: symbol) }
             .accessibilityLabel(Text(spoken))
             .accessibilityInputLabels([Text(shown), Text(spoken)])
     }
@@ -972,6 +1212,7 @@ fileprivate struct EditorContent: View {
             Image(systemName: marked ? "bookmark.fill" : "bookmark")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(marked ? Color.onMustard : Color.textSecondary)
+                .dynamicTypeSize(...barTextLimit)
                 .frame(width: 28)
                 .padding(.top, Space.x2)
                 .padding(.bottom, Space.x2 + 28 * RibbonShape.notch)
@@ -984,7 +1225,6 @@ fileprivate struct EditorContent: View {
         }
         .buttonStyle(.plain)
         .disabled(document.isReadOnly)
-        .keyboardShortcut(shortcut("d"))
         .heldMenu(Text("Bookmark"), when: page != nil && marked && !document.isReadOnly) {
             if let page, marked, !document.isReadOnly {
                 Button { bookmarkName = page.bookmark ?? ""; namingBookmark = page.id } label: { Label("Name Bookmark…", systemImage: "pencil") }
@@ -1020,12 +1260,11 @@ fileprivate struct EditorContent: View {
             .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(shortcut("p", [.command, .shift]))
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in goToText = ""; goToPage = true })
         .accessibilityLabel(Text("Page \(session.currentPage + 1) of \(document.pages.count)"))
         .accessibilityHint(Text("Opens the page navigator. Touch and hold to go to a page."))
         .accessibilityAction(named: Text("Go to page")) { goToText = ""; goToPage = true }
         .accessibilityIdentifier("editor.ribbon")
+        .background { HoldProbe(draggable: false) { _ in goToText = ""; goToPage = true } }
     }
 
     private var focusExit: some View {
@@ -1059,7 +1298,10 @@ fileprivate struct EditorContent: View {
                 arrangeButton("Crop", "crop") { session.canvas?.beginCrop() }
                     .accessibilityIdentifier("editor.arrange.crop")
             }
-            if let tape = item?.tape, let id = item?.id {
+            if let item, let note = item.voice {
+                AnyView(VoiceNoteControls(session: session, item: item, note: note, isBusy: $noteBusy))
+                arrangeButton("Duplicate", "plus.square.on.square") { session.duplicateSelection() }
+            } else if let tape = item?.tape, let id = item?.id {
                 let lifted = session.liftedTapes.contains(id)
                 arrangeButton(lifted ? "Put Tape Back" : "Lift Tape", lifted ? "eye.slash" : "eye") { session.toggleTape(id) }
                     .accessibilityIdentifier("editor.arrange.lift")
@@ -1091,6 +1333,7 @@ fileprivate struct EditorContent: View {
                 .accessibilityIdentifier("editor.arrange.done")
         }
         .floatingBar()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { arrangeWidth = $0 }
         .padding(.top, Space.x2)
         .transition(.move(edge: .top).combined(with: .opacity))
         .accessibilityElement(children: .contain)
@@ -1177,6 +1420,7 @@ fileprivate struct EditorContent: View {
             }
             arrangeButton("Undo", "arrow.uturn.backward") { document.undoManager.undo() }
                 .disabled(!session.canUndo)
+                .undoHold(session)
                 .accessibilityIdentifier("editor.ink.undo")
             barRule
             barDone { if session.mode == .selecting { enter(.writing) } else { session.canvas?.clearInkSelection() } }
@@ -1202,49 +1446,78 @@ fileprivate struct EditorContent: View {
 
     /// While the notebook is being searched: what to look for, how many times it was found, and the way from one to the next.
     private var findBar: some View {
-        let finder = session.finder, count = finder.matches.count
+        let finder = session.finder, count = finder.matches.count, place = session.findPlace
         let asked = !finder.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let status = count > 0 ? String(localized: "\((finder.position ?? 0) + 1) of \(count)")
                                : asked && !finder.isSearching ? String(localized: "No matches") : ""
-        return HStack(spacing: 0) {
-            OwlLunaSearchField("Find in Notebook", text: $findText, handlesEscape: false, capsTextSize: false, identifier: "editor.find.field",
-                              focus: $findFocused)
-                .fontWeight(.regular)
-                .onSubmit {
-                    finder.step(1)
-                    findFocused = true
-                }
-                .onChange(of: findText) { _, text in finder.search(text) }
-                .frame(width: isCompact || dynamicTypeSize.isAccessibilitySize ? min(compactFindWidth, 240) : min(findWidth, 340))
-                .padding(.vertical, 2)
-                .padding(.trailing, Space.x1)
-            if finder.isSearching, count == 0 {
-                ProgressView().controlSize(.small).padding(.horizontal, Space.x2)
-            } else if !status.isEmpty {
-                Text(status)
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .padding(.horizontal, Space.x2)
-                    .accessibilityIdentifier("editor.find.status")
+        return FindBarLayout {
+            OwlLunaSearchField(prompt: "Find in Notebook", text: $findText, handlesEscape: false, capsTextSize: false, identifier: "editor.find.field",
+                              focus: $findFocused) {
+                if place != .bar, !session.showsFindSteps { FindWords(answer: finder.answer, isLooking: finder.isLooking, tint: .textSecondary).fixedSize().allowsHitTesting(false) }
             }
-            arrangeButton("Previous Match", "chevron.up") { finder.step(-1) }
-                .disabled(count == 0)
-                .accessibilityIdentifier("editor.find.previous")
-            arrangeButton("Next Match", "chevron.down") { finder.step(1) }
-                .disabled(count == 0)
-                .accessibilityIdentifier("editor.find.next")
-            barRule
+            .fontWeight(.regular)
+            .onSubmit {
+                finder.step(1)
+                findFocused = true
+            }
+            .onChange(of: findText) { _, text in finder.search(text) }
+            .frame(idealWidth: isCompact || dynamicTypeSize.isAccessibilitySize ? min(compactFindWidth, 240) : min(findWidth, 340), maxWidth: .infinity)
+            .padding(.vertical, 2)
+            HStack(spacing: 0) {
+                if place == .bar {
+                    if finder.isLooking {
+                        ProgressView().controlSize(.small).padding(.horizontal, Space.x2)
+                    } else if !status.isEmpty {
+                        findAnswer(status).accessibilityIdentifier("editor.find.status")
+                    }
+                    arrangeButton("Previous Match", "chevron.up") { finder.step(-1) }
+                        .disabled(count == 0)
+                        .accessibilityIdentifier("editor.find.previous")
+                    arrangeButton("Next Match", "chevron.down") { finder.step(1) }
+                        .disabled(count == 0)
+                        .accessibilityIdentifier("editor.find.next")
+                    barRule
+                }
+            }
             barDone { enter(.writing) }
                 .accessibilityIdentifier("editor.find.done")
+            // What the layout measures to tell how much the bar has room for, and what it tells.
+            HStack(spacing: 0) {
+                ZStack {
+                    findAnswer(String(localized: "No matches"))
+                    findAnswer(String(localized: "\(count) of \(count)"))
+                }
+                arrangeButton("Previous Match", "chevron.up") {}
+                arrangeButton("Next Match", "chevron.down") {}
+                barRule
+            }
+            .hidden()
+            Text("No matches").font(.subheadline).padding(.leading, Space.x2).hidden()
+            Color.clear.onGeometryChange(for: Int.self) { Int($0.size.width.rounded()) } action: { session.findPlace = FindBarLayout.Place(rawValue: $0) ?? .bar }
         }
-        .floatingBar()
+        // As `floatingBar`, but told how wide it may be.
+        .fontWeight(.semibold)
+        .buttonStyle(.barIcon)
+        .padding(EdgeInsets(top: 2, leading: Space.x1, bottom: 2, trailing: Space.x2))
+        .board(in: RoundedRectangle.bar)
+        .onGeometryChange(for: CGFloat.self) { max($0.size.height - FindBarLayout.row, 0) } action: { if session.findBarDrop != $0 { session.findBarDrop = $0 } }
         .padding(.top, Space.x2)
         .transition(.move(edge: .top).combined(with: .opacity))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Find in Notebook"))
         .accessibilityIdentifier("editor.find.bar")
+        .padding(.horizontal, Space.x2)
         .onAppear { findFocused = true }
+        .onDisappear { if session.mode != .finding { (session.findBarDrop, session.findStepsHeight) = (0, 0) } }
+    }
+
+    /// How many times it was found, or that it wasn't.
+    private func findAnswer(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .padding(.horizontal, Space.x2)
     }
 
     /// While a PDF page's text is being selected: what to do, then what can be done with the words that are selected.
@@ -1354,6 +1627,10 @@ fileprivate struct EditorContent: View {
         .accessibilityIdentifier("editor.board.menu")
     }
 
+    private var leaveBoardInWords: some View {
+        leaveBoardButton.buttonStyle(.owlLuna(.secondary, inBar: true)).labelStyle(.titleAndIcon)
+    }
+
     private var leaveBoardButton: some View {
         Button { session.leaveBoard() } label: { Label("Back to Pages", systemImage: "book.pages") }
             .accessibilityHint(Text("Closes the whiteboard and goes back to the page you were on"))
@@ -1374,12 +1651,21 @@ fileprivate struct EditorContent: View {
 
     /// Shown over a whiteboard until it is put away once.
     private var boardTip: some View {
-        WhiteboardTip(showGuide: { showingBoardGuide = true }, dismiss: {
+        // An iPhone on its side has little height for it, and none under the ribbons.
+        let isShort = heightClass == .compact && !inStrip, clear = max(Space.x8 + 100, isShort ? 0 : ribbonsSize.width + Space.x2)
+        let isTight = isShort || inStrip || dynamicTypeSize.isAccessibilitySize || roomAcross < WhiteboardTip.width + clear * 2
+        let tip = WhiteboardTip(isTight: isTight, showGuide: { showingBoardGuide = true }, dismiss: {
             withAnimation(Motion.adaptive(Motion.standard, reduceMotion: reduceMotion)) { boardTipSeen = true }
         })
-        // Keeps clear of the ribbons, and stays in the middle.
-        .padding(.horizontal, Space.x8 + 100)
+        return ViewThatFits(in: .horizontal) {
+            // Keeps clear of the ribbons, and stays in the middle.
+            tip.padding(.horizontal, clear)
+            // Under them where that would cut its buttons short.
+            if isTight, !isShort { tip.padding(.horizontal, Space.x3).padding(.top, inStrip ? 0 : ribbonsSize.height) }
+        }
+        .dynamicTypeSize(...(isShort ? barTextLimit : .accessibility5))
         .padding(.top, Space.x2)
+        .padding(.bottom, isTight ? foot : 0)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
@@ -1482,7 +1768,7 @@ fileprivate struct EditorContent: View {
     }
 
     private var recordButton: some View {
-        RecordButton(recorder: session.recorder, isCompact: isCompact)
+        RecordButton(recorder: session.recorder, isCompact: !showsClock)
     }
 
     private var addMenu: some View {
@@ -1507,6 +1793,9 @@ fileprivate struct EditorContent: View {
             Button { showingStickers = true } label: { Label("Sticker…", systemImage: "seal") }
             Button { session.addText() } label: { Label("Text Box", systemImage: "character.textbox") }
             Button { pickingLink = true } label: { Label("Link…", systemImage: "link") }
+            Button { session.toggleVoiceNote() } label: { Label("Voice Note", systemImage: ToolExtra.voice.symbol) }
+                .disabled(session.recorder.isRecording)
+                .accessibilityIdentifier("editor.add.voice")
             Button { session.addTape() } label: { Label("Study Tape", systemImage: "rectangle.dashed") }
             Button(action: addAgenda) { Label("Today's Events", systemImage: "calendar") }
         } label: {
@@ -1588,6 +1877,7 @@ fileprivate struct EditorContent: View {
             Button { session.canvas?.fit(.width) } label: { Label("Fit Width", systemImage: "arrow.left.and.right") }
             Button { session.canvas?.fit(.page) } label: { Label("Fit Page", systemImage: "arrow.up.and.down") }
         }
+        ZoomPlace(bar: bar, room: titleRoom) {} elsewhere: { ZoomRows(session: session) }
         if !document.isReadOnly {
             Button { session.setZoomWindow(!session.isZoomWindowOpen) } label: {
                 Label(session.isZoomWindowOpen ? "Close Zoom Window" : "Zoom Window", systemImage: "plus.magnifyingglass")
@@ -1628,14 +1918,23 @@ fileprivate struct EditorContent: View {
         }
     }
 
-    /// Presenting and the notes for it share a card. Where no notes can be written, presenting stays a row of More.
+    /// Presenting, the notes for it and what a second screen shows share a card. A Mac's other displays are only more
+    /// desk, so there presenting stays a row of More when no notes can be written.
     @ViewBuilder
     private var presentRows: some View {
         let start = Button { enter(.presenting) } label: { Label("Start Presenting", systemImage: "play.rectangle") }
-        if let current = session.shownPage, !document.isReadOnly {
+        let noted = document.isReadOnly ? nil : session.shownPage?.id
+        if noted != nil || !Device.isMac {
             OwlLunaMenu {
                 start
-                Button { editingNotes = NotesTarget(id: current.id) } label: { Label("Presenter Notes…", systemImage: "note.text") }
+                if let noted {
+                    Button { editingNotes = NotesTarget(id: noted) } label: { Label("Presenter Notes…", systemImage: "note.text") }
+                }
+                if !Device.isMac {
+                    OwlLunaPicker("Second Screen", selection: $secondScreen) {
+                        ForEach(SecondScreen.allCases) { Text($0.displayName).tag($0) }
+                    }
+                }
             } label: { Label("Present", systemImage: "play.rectangle") }
         } else {
             start
@@ -1772,6 +2071,8 @@ extension EditorContent {
         }
         session.onTouchDown = { [weak window] in window?.touched(id) }
         session.isActivePane = { [weak window] in window?.isActive(id) ?? true }
+        session.isBehindSheet = { [weak window] in window?.isBehindSheet(id) ?? false }
+        session.tabsAreAway = { [weak window] in window?.hidesChrome ?? false }
         session.recorder.onTranscriptChange = { [weak store] in
             Task {
                 let text = await Task.detached(priority: .utility) { LibraryIndex.searchText(in: directory) }.value
@@ -1784,6 +2085,8 @@ extension EditorContent {
         session.openNotebook = nil
         session.onTouchDown = nil
         session.isActivePane = { true }
+        session.isBehindSheet = { false }
+        session.tabsAreAway = { false }
         session.recorder.onTranscriptChange = nil
     }
 
@@ -1851,14 +2154,15 @@ extension EditorView {
     /// The editor's view types. The first notebook opened in a launch waits while the Swift runtime makes them, so
     /// `EditorWarmUp` has them made beforehand, off the main thread.
     nonisolated static var viewTypes: [Any.Type] {
-        EditorContent.viewTypes + [Body.self, EditorScreen.Body.self, EditorPanes.Body.self, ToolTray.Body.self, InkCard.Body.self]
+        EditorContent.viewTypes + [Body.self, EditorScreen.Body.self, EditorPanes.Body.self, ToolTray.Body.self, TrayDock.Body.self, InkCard.Body.self, ZoomControl.Body.self]
     }
 }
 
 extension EditorContent {
     nonisolated static var viewTypes: [Any.Type] {
         [Body.self, of { $0.layout }, of { $0.sidePanels }, of { $0.stripBar(.vertical) }, of { $0.runningHead }, of { $0.inkBar },
-         of { $0.cropBar }, of { $0.titleMenu }, of { $0.addMenu }, of { $0.moreMenu }, of { $0.exportMenu }, of { $0.boardMenu }]
+         of { $0.cropBar }, of { $0.titleMenu }, of { $0.heading(onPlate: false) }, of { $0.addMenu }, of { $0.moreMenu },
+         of { $0.exportMenu }, of { $0.boardMenu }]
     }
 
     /// The type a view of the editor's is, without making the view.

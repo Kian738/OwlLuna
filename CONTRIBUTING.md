@@ -12,9 +12,19 @@ Thanks for helping. Everyone taking part follows the [Code of Conduct](CODE_OF_C
 
 ## Checks
 
-Every pull request runs [CI](.github/workflows/ci.yml): a Debug build, the unit tests and one UI test on an iPad, an iPhone Duo and an iPhone simulator, and Release builds for iPad and iPhone and for the Mac. Warnings fail the builds. A test that fails is run once more on a rebooted simulator and fails the check only if it fails again. Each night with a new commit on `main`, the whole UI suite and the accessibility audits run. CI has no iPadOS 18 simulator, since Xcode 27.2 doesn't offer that runtime for download, so the oldest iPadOS the app supports is checked by hand. A change to `website/` alone runs the [website checks](website/README.md#checks) instead, and a change under `.github/` also runs [actionlint](.github/workflows/lint.yml) on the workflows.
+Every pull request runs [CI](.github/workflows/ci.yml): a Debug build, the unit tests on an iPad and an iPhone simulator, one UI test on those and an iPhone Duo, and Release builds for iPad and iPhone and for the Mac. Warnings fail the builds. The unit tests are split over two machines for each device. A test that fails is run once more on a rebooted simulator and fails the check only if it fails again. Each night with a new commit on `main`, the whole UI suite and the accessibility audits run on an iPad, and the unit tests and the iPhone-only UI tests on an iPhone Duo. CI has no iPadOS 18 simulator, since Xcode 27.2 doesn't offer that runtime for download, so the oldest iPadOS the app supports is checked by hand. A change to `website/` alone runs the [website checks](website/README.md#checks) instead, and a change under `.github/` also runs [actionlint](.github/workflows/lint.yml) on the workflows.
 
 CI builds with Xcode 27.2. When the app moves to a newer Xcode, change `DEVELOPER_DIR` in `ci.yml` and `release.yml` too.
+
+## Waiting in tests
+
+CI's machines can take twice as long as your Mac and sometimes stand still for seconds, so a wait that is plenty for you can run out there.
+
+- Wait for what the test needs, not for a fixed time: with `waitUntil` in the unit tests, with `waitForExistence` or `wait(for:until:)` in the UI tests. A long limit costs nothing while the test passes.
+- Wait for a value that a tap or a drag changes, too. A single look right after it can come too early.
+- After typing on a sheet or in an alert, press its button with `tapWhenStill()`. The keyboard comes back about a second later and moves it.
+- Hold a drag at its end before letting go: two seconds for a drop, about half a second for a swipe that turns a page.
+- A fixed pause is right only before checking that nothing happened.
 
 ## Code style
 

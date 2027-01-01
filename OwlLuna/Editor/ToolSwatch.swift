@@ -96,18 +96,18 @@ struct ToolSwatchButtonStyle: ButtonStyle {
 }
 
 /// An icon in the tray. The tool in hand, and a helper that is on, wears the frame the pen in hand does.
-struct TrayIconStyle: ButtonStyle {
+struct TrayIconStyle: AppButtonStyle {
     var isOn = false
     var width = ToolTray.button
     /// Mustard, for a plate whose helpers are changing what the pen does.
     var mustard = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    func look(_ configuration: ButtonStyleConfiguration) -> some View {
         Icon(configuration: configuration, isOn: isOn, width: width, mustard: mustard)
     }
 
     private struct Icon: View {
-        let configuration: Configuration
+        let configuration: ButtonStyleConfiguration
         let isOn: Bool
         let width: CGFloat
         let mustard: Bool
@@ -129,11 +129,18 @@ struct TrayIconStyle: ButtonStyle {
                         ToolSwatch.shape.fill(Color.well)
                     }
                 }
-                .overlay { if isOn { ToolSwatch.shape.strokeBorder(Color.accentColor, lineWidth: 2) } }
                 .frame(width: width, height: ToolTray.button)
                 .contentShape(Rectangle())
                 .contentShape(.hoverEffect, RoundedRectangle.plate.inset(by: 1))
                 .hoverEffect(.highlight)
+                // Outside the hover effect, which lays a larger copy of what it is given over it and would draw the frame twice.
+                .overlay {
+                    if isOn {
+                        ToolSwatch.shape.strokeBorder(Color.accentColor, lineWidth: 2)
+                            .frame(width: ToolSwatch.side, height: ToolSwatch.side)
+                            .allowsHitTesting(false)
+                    }
+                }
                 // The tray stays one height; its options, opened from here, grow with the text size.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityShowsLargeContentViewer { configuration.label.labelStyle(.titleAndIcon) }

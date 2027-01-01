@@ -381,14 +381,14 @@ extension Eraser {
 
 /// Something from the Add menu or the page's helpers that can be kept in the tray, beside the tools.
 enum ToolExtra: String, Codable, CaseIterable, Identifiable, Sendable {
-    case picture, text, sticker, link, tape, ruler, zoomWindow, typing, shapes
+    case picture, text, sticker, link, voice, tape, ruler, zoomWindow, typing, shapes
     var id: String { rawValue }
 
     static let starters: [ToolExtra] = [.picture, .text]
     /// The Tools card's first run: helpers that stay on until they are turned off.
     static let helpers: [ToolExtra] = [.ruler, .shapes, .typing, .zoomWindow]
     /// Its second run: things put on the page.
-    static let additions: [ToolExtra] = [.picture, .text, .sticker, .link, .tape]
+    static let additions: [ToolExtra] = [.picture, .text, .sticker, .link, .voice, .tape]
 
     /// The ruler, the shapes and Handwriting to Text change what the pen does while they are on.
     var changesThePen: Bool { self == .ruler || self == .shapes || self == .typing }
@@ -399,6 +399,7 @@ enum ToolExtra: String, Codable, CaseIterable, Identifiable, Sendable {
         case .text: String(localized: "Text Box")
         case .sticker: String(localized: "Sticker")
         case .link: String(localized: "Link")
+        case .voice: String(localized: "Voice Note")
         case .tape: String(localized: "Study Tape")
         case .ruler: String(localized: "Ruler")
         case .zoomWindow: String(localized: "Zoom Window")
@@ -413,6 +414,7 @@ enum ToolExtra: String, Codable, CaseIterable, Identifiable, Sendable {
         case .text: "character.textbox"
         case .sticker: "seal"
         case .link: "link"
+        case .voice: "waveform.badge.mic"
         case .tape: "rectangle.dashed"
         case .ruler: "ruler"
         case .zoomWindow: "plus.magnifyingglass"
@@ -422,8 +424,15 @@ enum ToolExtra: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The tools at the foot of the editor, the same in every notebook and window: the pens on the shelf, the eraser
-/// and the lasso, which of them is in hand, and the shortcuts kept beside them.
+/// The edge of the editor the tool tray stands at: over or under the pages, or upright beside them.
+enum TrayEdge: String, CaseIterable, Identifiable, Sendable {
+    case leading, top, bottom, trailing
+    var id: String { rawValue }
+    var isSide: Bool { self == .leading || self == .trailing }
+}
+
+/// The editor's tools, the same in every notebook and window: the pens on the shelf, the eraser and the lasso, which
+/// of them is in hand, the shortcuts kept beside them, and the edge they stand at.
 @MainActor
 @Observable
 final class Toolbox {
@@ -435,6 +444,7 @@ final class Toolbox {
         var choice: ToolChoice?
         var eraser: Eraser?
         var extras: [String]?
+        var edge: String?
     }
 
     let shelf: ToolShelf
@@ -442,6 +452,8 @@ final class Toolbox {
     private(set) var eraser: Eraser
     /// The shortcuts in the tray. They stand in the order `ToolExtra` lists them.
     private(set) var extras: Set<ToolExtra>
+    /// Where the tray stands.
+    private(set) var edge: TrayEdge
     var isRulerActive = false {
         didSet {
             guard isRulerActive != oldValue else { return }
@@ -482,6 +494,7 @@ final class Toolbox {
         eraser = saved?.eraser ?? Eraser()
         extras = saved?.extras.map { Set($0.compactMap(ToolExtra.init(rawValue:))) } ?? Set(ToolExtra.starters)
         unknownExtras = saved?.extras?.filter { ToolExtra(rawValue: $0) == nil } ?? []
+        edge = saved?.edge.flatMap(TrayEdge.init(rawValue:)) ?? .bottom
         let pens = shelf.usable
         switch saved?.choice {
         case .pen(let id)? where pens.contains { $0.id == id }: choice = .pen(id)
@@ -571,13 +584,14 @@ final class Toolbox {
         if choice == .eraser { post() }
     }
 
-    /// Whether a helper is on. The zoom window is the editor's, so it is asked about.
-    func isOn(_ extra: ToolExtra, zoomWindowOpen: Bool = false) -> Bool {
+    /// Whether a helper is on. The zoom window and a voice note being recorded are the editor's, so they are asked about.
+    func isOn(_ extra: ToolExtra, zoomWindowOpen: Bool = false, recordingNote: Bool = false) -> Bool {
         switch extra {
         case .ruler: isRulerActive
         case .shapes: shape != nil
         case .typing: typesHandwriting
         case .zoomWindow: zoomWindowOpen
+        case .voice: recordingNote
         case .picture, .text, .sticker, .link, .tape: false
         }
     }
@@ -592,6 +606,12 @@ final class Toolbox {
         if !shown, extra == .ruler { isRulerActive = false }
         if !shown, extra == .typing { typesHandwriting = false }
         if !shown, extra == .shapes { shape = nil }
+        save()
+    }
+
+    func setEdge(_ new: TrayEdge) {
+        guard new != edge else { return }
+        edge = new
         save()
     }
 
@@ -650,7 +670,8 @@ final class Toolbox {
     }
 
     private func save() {
-        let saved = Saved(choice: choice, eraser: eraser, extras: ToolExtra.allCases.filter(extras.contains).map(\.rawValue) + unknownExtras)
+        let saved = Saved(choice: choice, eraser: eraser, extras: ToolExtra.allCases.filter(extras.contains).map(\.rawValue) + unknownExtras,
+                          edge: edge.rawValue)
         guard let defaults, let data = try? JSONEncoder().encode(saved) else { return }
         defaults.set(data, forKey: SettingsKey.toolbox)
     }
