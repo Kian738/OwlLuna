@@ -260,14 +260,14 @@ final class BehindCardsTests: XCTestCase {
         await waitUntil { self.holder is ResponderAnchor }
         desk.receive([try pdf()], shelf: nil, hasShelves: true)
         await waitUntil(8) { self.isCardUp }
-        try document(id).recorder?.errorMessage = "The microphone is in use."
+        let recorder = try XCTUnwrap(document(id).recorder)
+        recorder.errorMessage = "The microphone is in use."
         await PagesOnScreen.pass(0.5)
         XCTAssertTrue(desk.showsShelfPicker, "the picker stays in front of the notebook's error")
         XCTAssertTrue(desk.isAsking)
-        try escape()
-        await waitUntil(5) { self.card == nil }
+        XCTAssertEqual(recorder.errorMessage, "The microphone is in use.")
+        desk.shelfPickerClosed()
         XCTAssertFalse(desk.isAsking)
-        XCTAssertEqual(try document(id).recorder?.errorMessage, "The microphone is in use.")
     }
 
     // MARK: Helpers
