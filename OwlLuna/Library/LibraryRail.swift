@@ -12,6 +12,7 @@ final class ShelfRequests {
     var importNotebooks = false
     /// PDFs shared from Files or dropped on the app's icon, for the shelf to import into the folder on show.
     var incomingPDFs: [URL] = []
+    var incomingPDFShelf: UUID?
 }
 
 extension EnvironmentValues {
@@ -161,7 +162,7 @@ struct ThumbIndex: View {
             Button(action: onCreate) { Label("New Notebook", systemImage: "book.closed") }
             Button(action: onQuickNote) { Label("Quick Note", systemImage: "square.and.pencil") }
             Button(action: onWhiteboard) { Label("Whiteboard", systemImage: "scribble.variable") }
-            Button { requests.importPDF = true } label: { Label("Import PDF…", systemImage: "doc.richtext") }
+            Button { requests.importPDF = true } label: { Label("Import PDF as Notebook…", systemImage: "doc.richtext") }
             if DocumentScan.isAvailable {
                 Button { requests.scan = true } label: { Label("Scan Documents…", systemImage: "doc.viewfinder") }
             }
@@ -169,7 +170,7 @@ struct ThumbIndex: View {
                 .accessibilityIdentifier("library.new.importNotebooks")
             if folder != nil {
                 MenuBreak()
-                Button { adding = true } label: { Label("Add Notebooks…", systemImage: "books.vertical") }
+                Button { adding = true } label: { Label("Move Notebooks Here…", systemImage: "books.vertical") }
                     .accessibilityIdentifier("index.new.addNotebooks")
                 if FolderTree(folders: folders).canAddFolder(inside: folder?.id) {
                     Button { requests.newFolder = true } label: { Label("New Folder Inside", systemImage: "folder.badge.plus") }

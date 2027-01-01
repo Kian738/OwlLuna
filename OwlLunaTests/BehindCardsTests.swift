@@ -172,11 +172,11 @@ final class BehindCardsTests: XCTestCase {
 
     // MARK: Pages that come while the window's own card is out
 
-    func testANotebookReadUnderThePDFCardGetsTheKeysOnceTheCardHasGone() async throws {
+    func testANotebookReadUnderTheShelfPickerGetsTheKeysOnceItHasGone() async throws {
         let id = try await notebook("Notebook"), file = try pdf()
         try host(id, pdfs: true) {
-            self.desk.receive([file], store: self.store)
-            self.desk.showsCard = true
+            self.desk.receive([file], shelf: nil, hasShelves: true)
+            self.desk.showsShelfPicker = true
         }
         await waitUntil { self.isCardUp && self.pages(id)?.view.window != nil }
         await PagesOnScreen.pass(0.5)
@@ -186,16 +186,16 @@ final class BehindCardsTests: XCTestCase {
         XCTAssertTrue(holder is ResponderAnchor, "the pages have the keys, not \(String(describing: holder))")
     }
 
-    func testANotebookOpenedInATabUnderThePDFCardGetsTheKeysOnceTheCardHasGone() async throws {
+    func testANotebookOpenedInATabUnderTheShelfPickerGetsTheKeysOnceItHasGone() async throws {
         let one = try await notebook("One"), two = try await notebook("Two")
         try host(one)
         await waitUntil { self.holder is ResponderAnchor }
-        desk.showsCard = true
+        desk.showsShelfPicker = true
         await PagesOnScreen.pass(0.2)
         editors.show(OpenNotebook(id: two))
         await waitUntil { self.pages(two)?.view.window != nil }
         await PagesOnScreen.pass(0.5)
-        desk.showsCard = false
+        desk.showsShelfPicker = false
         await waitUntil(5) { self.holder is ResponderAnchor }
         XCTAssertTrue(holder is ResponderAnchor, "the pages have the keys, not \(String(describing: holder))")
     }
@@ -253,30 +253,21 @@ final class BehindCardsTests: XCTestCase {
         }
     }
 
-    /// Where that happens in the app: the Card for a shared PDF, over a notebook with an error of its own.
-    func testAnotherNotebookOpensItsListWithAnErrorWaitingUnderThePDFCard() async throws {
-        let id = try await notebook("Notebook"), library = AppModel.shared.library
-        // The Card lists the notebooks of the app's own library.
-        let listed = (0..<6).map { NotebookManifest(title: "Notebook \($0)", defaults: PageDefaults(template: .blank, paperColor: .white, pageSize: .letter), pages: [PagesOnScreen.letter]) }
-        for manifest in listed { library.index(manifest) }
-        addTeardownBlock { @MainActor in for manifest in listed { if let record = library.record(manifest.id) { library.context.delete(record) } } }
+    /// Where that happens in the app: the shelf picker for a shared PDF is over a notebook with an error of its own.
+    func testTheShelfPickerKeepsANotebookErrorWaitingUntilItCloses() async throws {
+        let id = try await notebook("Notebook")
         try host(id, pdfs: true)
         await waitUntil { self.holder is ResponderAnchor }
-        desk.receive([try pdf()], store: store)
-        await waitUntil(8) { self.isCardUp && self.labelled("Another Notebook…") != nil }
-        let row = try XCTUnwrap(labelled("Another Notebook…"))
-        try document(id).recorder?.errorMessage = "The microphone is in use."
+        desk.receive([try pdf()], shelf: nil, hasShelves: true)
+        await waitUntil(8) { self.isCardUp }
+        let recorder = try XCTUnwrap(document(id).recorder)
+        recorder.errorMessage = "The microphone is in use."
         await PagesOnScreen.pass(0.5)
-        XCTAssertTrue(row.accessibilityActivate())
-        await waitUntil(5) { self.desk.showsList }
-        XCTAssertTrue(desk.showsList, "the list of notebooks opens")
-        if !desk.showsList {
-            try document(id).recorder?.errorMessage = nil
-            await waitUntil(5) { self.card == nil }
-            desk.receive([try pdf()], store: store)
-            await waitUntil(5) { self.desk.showsCard }
-            XCTAssertTrue(desk.showsCard, "or at least the next PDF is asked about")
-        }
+        XCTAssertTrue(desk.showsShelfPicker, "the picker stays in front of the notebook's error")
+        XCTAssertTrue(desk.isAsking)
+        XCTAssertEqual(recorder.errorMessage, "The microphone is in use.")
+        desk.shelfPickerClosed()
+        XCTAssertFalse(desk.isAsking)
     }
 
     // MARK: Helpers

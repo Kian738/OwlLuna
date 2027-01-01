@@ -19,7 +19,7 @@ function Spine({ cloth }: { cloth: ClothColor }) {
   return <span className={styles.spine} style={{ '--cloth': clothColors[cloth] } as CSSProperties} aria-hidden="true" />
 }
 
-/** The library's sidebar, drawn: shelves, a folder that folds away, a smart shelf and tags. */
+/** The library's sidebar, drawn: shelves, one that folds away, a smart view and tags. */
 export function Sidebar() {
   const frame = useRef<HTMLElement>(null)
   const [open, setOpen] = useState(true)
@@ -97,7 +97,7 @@ export function Sidebar() {
         </li>
       </ul>
 
-      <p className={`caps ${styles.head}`}>Smart shelves</p>
+      <p className={`caps ${styles.head}`}>Views</p>
       <ul className={styles.rows}>
         <li className={styles.row}>
           <svg className={styles.icon} viewBox="0 0 20 20" aria-hidden="true">
@@ -108,7 +108,6 @@ export function Sidebar() {
         </li>
       </ul>
 
-      <p className={`caps ${styles.head}`}>Tags</p>
       <ul className={styles.tags}>
         {tags.map((tag) => (
           <li key={tag} className={`print ${styles.tag}`}>

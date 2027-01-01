@@ -66,17 +66,17 @@ export function Notebooks() {
 
         <div className={`${styles.block} ${styles.order}`}>
           <Reveal className={styles.words}>
-            <h3 className={`display ${styles.heading}`}>Folders, tags and smart shelves</h3>
+            <h3 className={`display ${styles.heading}`}>Shelves, tags and views</h3>
             <Ledger className={styles.spec}>
-              <LedgerRow label="Folders">
-                Each has a spine colour, and folders go inside folders. Drag notebooks onto them in the sidebar, reorder them, and fold a folder’s own
-                folders away.
+              <LedgerRow label="Shelves">
+                Each has a spine colour, and shelves go inside shelves. Drag notebooks onto them in the sidebar, reorder them, and fold a shelf’s own
+                shelves away.
               </LedgerRow>
               <LedgerRow label="Tags">
-                Tag a notebook or a single page and the tag gets a shelf in the sidebar, with the notebooks that carry it and the tagged pages under
+                Tag a notebook or a single page and the tag appears under Views, with the notebooks that carry it and the tagged pages under
                 them.
               </LedgerRow>
-              <LedgerRow label="Smart shelves">A saved filter: everything tagged with any, or all, of the tags you choose.</LedgerRow>
+              <LedgerRow label="Smart Views">A saved filter: everything tagged with any, or all, of the tags you choose.</LedgerRow>
             </Ledger>
           </Reveal>
           <Reveal delay={0.08} className={styles.art}>
