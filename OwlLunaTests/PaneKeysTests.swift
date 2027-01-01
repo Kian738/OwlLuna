@@ -424,8 +424,8 @@ final class PaneKeysTests: XCTestCase {
         XCTAssertEqual(field.text, "cells!")
     }
 
-    /// The Card for a PDF from another app is the window's, as are the notices about what came in and about a note that couldn't be created.
-    func testNoKeyReachesTheNotebooksBehindTheWindowsOwnCard() async throws {
+    /// The shelf picker for a PDF from another app is the window's, as are notices about what came in and about a note that couldn't be created.
+    func testNoKeyReachesTheNotebooksBehindTheWindowsOwnShelfPicker() async throws {
         let desk = IncomingPDFDesk(), run = PDFImportRun()
         editors.isUnderCard = { desk.isAsking || run.isAsking }
         try await hostTwo(workedIn: 1)
@@ -433,7 +433,7 @@ final class PaneKeysTests: XCTestCase {
         await waitUntil { self.takes("z", .command) }
         let missed = { run.add([URL(filePath: "/Notes.pdf")]) { _, _, _ in throw ImportError.invalidPDF } }
         let covers: [(comes: () -> Void, goes: (() -> Void)?)] = [
-            ({ desk.showsCard = true }, { desk.showsCard = false }),
+            ({ desk.showsShelfPicker = true }, { desk.showsShelfPicker = false }),
             ({ self.editors.quickNoteError = "The device is full." }, { self.editors.quickNoteError = nil }),
             (missed, nil),
         ]
